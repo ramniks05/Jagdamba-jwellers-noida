@@ -5,9 +5,14 @@
 @section('content')
     <div class="d-flex justify-content-between align-items-center mb-3">
         <h1 class="page-title h3 mb-0">Gold schemes</h1>
-        @can('create', App\Models\GoldScheme::class)
-            <a class="btn btn-primary" href="{{ route('schemes.create') }}"><i class="bi bi-plus-lg"></i> New scheme</a>
-        @endcan
+        <div class="d-flex flex-wrap gap-2">
+            @can('reports.view')
+                <a class="btn btn-outline-primary" href="{{ route('reports.schemes') }}"><i class="bi bi-clipboard-data"></i> Scheme report</a>
+            @endcan
+            @can('create', App\Models\GoldScheme::class)
+                <a class="btn btn-primary" href="{{ route('schemes.create') }}"><i class="bi bi-plus-lg"></i> New scheme</a>
+            @endcan
+        </div>
     </div>
     <div class="card">
         <div class="table-responsive">

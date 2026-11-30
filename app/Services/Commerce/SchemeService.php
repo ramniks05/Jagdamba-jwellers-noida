@@ -159,23 +159,7 @@ class SchemeService
             }
 
             $paidAt = PaymentDate::resolve($attributes['paid_on'] ?? null, $enrollment->started_on);
-
-            $branch = Branch::query()->where('is_head_office', true)->first()
-                ?? Branch::query()->orderBy('id')->first();
-            $receipt = $this->numbers->issue($this->numbers->for(DocumentType::Receipt, $branch));
-            $payment = Payment::query()->create([
-                'company_id' => $enrollment->company_id,
-                'branch_id' => $branch?->id,
-                'customer_id' => $enrollment->customer_id,
-                'number' => $receipt->number,
-                'direction' => 'in',
-                'method' => PaymentMethod::from($attributes['method']),
-                'amount' => (string) $amount,
-                'reference' => trim((string) ($attributes['reference'] ?? '')) ?: null,
-                'narration' => 'Scheme '.$enrollment->number,
-                'received_at' => $paidAt,
-                'user_id' => $userId,
-            ]);
+            $payment = $this->receipt($enrollment, $amount, $attributes, $paidAt, $userId);
             $installment->payment_id = $payment->id;
             $installment->amount = (string) $amount;
             $installment->paid_at = $paidAt;
@@ -183,6 +167,108 @@ class SchemeService
 
             return $installment;
         });
+    }
+
+    /**
+     * Saves one passbook row. An unpaid month is paid. A paid month has its date, paid by, reference and receipt corrected.
+     * The amount of a paid month can change only while the scheme is still open, because maturity is worked out from it.
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    public function saveRow(SchemeEnrollment $enrollment, SchemeInstallment $row, array $attributes, ?int $userId = null): SchemeInstallment
+    {
+        return DB::transaction(function () use ($enrollment, $row, $attributes, $userId) {
+            $this->context->ensureId((int) $enrollment->company_id);
+            $enrollment->load('scheme');
+            $installment = SchemeInstallment::query()
+                ->whereKey($row->id)
+                ->where('scheme_enrollment_id', $enrollment->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+            $wasPaid = $installment->paid_at !== null;
+
+            if (! $wasPaid && $enrollment->status !== 'active') {
+                throw ValidationException::withMessages([
+                    'amount' => 'This scheme is already closed.',
+                ]);
+            }
+
+            if (! $wasPaid) {
+                // Months are paid in order: only the oldest unpaid month can be recorded.
+                $order = $enrollment->installments()->orderBy('due_on')->orderBy('id')->get(['id', 'paid_at']);
+                $next = $order->first(fn (SchemeInstallment $month) => $month->paid_at === null);
+
+                if ($next && (int) $next->id !== (int) $installment->id) {
+                    throw ValidationException::withMessages([
+                        'amount' => 'Pay month '.($order->search(fn (SchemeInstallment $month) => $month->id === $next->id) + 1).' first. Months are paid in order.',
+                    ]);
+                }
+            }
+
+            $amount = BigDecimal::of((string) $attributes['amount'])->toScale(2, RoundingMode::HalfUp);
+
+            if ($amount->isNegativeOrZero()) {
+                throw ValidationException::withMessages([
+                    'amount' => 'Enter an amount more than zero.',
+                ]);
+            }
+
+            if ($enrollment->scheme->installment_mode === 'fixed' && ! $amount->isEqualTo((string) $enrollment->scheme->monthly_amount)) {
+                throw ValidationException::withMessages([
+                    'amount' => 'This scheme collects '.$enrollment->scheme->monthly_amount.' each month.',
+                ]);
+            }
+
+            if ($wasPaid && $enrollment->status !== 'active' && ! $amount->isEqualTo((string) $installment->amount)) {
+                throw ValidationException::withMessages([
+                    'amount' => 'The amount of a paid month cannot change after the scheme has matured.',
+                ]);
+            }
+
+            $paidAt = PaymentDate::resolve($attributes['paid_on'] ?? null, $enrollment->started_on);
+            $payment = $installment->payment_id ? Payment::query()->find($installment->payment_id) : null;
+
+            if ($payment) {
+                $payment->amount = (string) $amount;
+                $payment->method = PaymentMethod::from($attributes['method']);
+                $payment->reference = trim((string) ($attributes['reference'] ?? '')) ?: null;
+                $payment->received_at = $paidAt;
+                $payment->save();
+            } else {
+                $payment = $this->receipt($enrollment, $amount, $attributes, $paidAt, $userId);
+            }
+
+            $installment->payment_id = $payment->id;
+            $installment->amount = (string) $amount;
+            $installment->paid_at = $paidAt;
+            $installment->save();
+
+            return $installment;
+        });
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private function receipt(SchemeEnrollment $enrollment, BigDecimal $amount, array $attributes, Carbon $paidAt, ?int $userId): Payment
+    {
+        $branch = Branch::query()->where('is_head_office', true)->first()
+            ?? Branch::query()->orderBy('id')->first();
+        $receipt = $this->numbers->issue($this->numbers->for(DocumentType::Receipt, $branch));
+
+        return Payment::query()->create([
+            'company_id' => $enrollment->company_id,
+            'branch_id' => $branch?->id,
+            'customer_id' => $enrollment->customer_id,
+            'number' => $receipt->number,
+            'direction' => 'in',
+            'method' => PaymentMethod::from($attributes['method']),
+            'amount' => (string) $amount,
+            'reference' => trim((string) ($attributes['reference'] ?? '')) ?: null,
+            'narration' => 'Scheme '.$enrollment->number,
+            'received_at' => $paidAt,
+            'user_id' => $userId,
+        ]);
     }
 
     public function mature(SchemeEnrollment $enrollment, ?int $userId = null): SchemeEnrollment

@@ -15,10 +15,10 @@
         $dueNote = match (true) {
             ! $open => 'Matured on '.$enrollment->matured_at?->timezone(config('app.timezone'))->format('d-m-Y'),
             $nextInstallment === null => 'Every month paid · ready to mature',
-            $daysLeft > 1 => 'Month '.($paidCount + 1).' due '.$nextInstallment->due_on->format('d-m-Y').' · in '.$daysLeft.' days',
-            $daysLeft === 1 => 'Month '.($paidCount + 1).' due tomorrow',
-            $daysLeft === 0 => 'Month '.($paidCount + 1).' due today',
-            default => 'Month '.($paidCount + 1).' is '.abs($daysLeft).' '.(abs($daysLeft) === 1 ? 'day' : 'days').' late',
+            $daysLeft > 1 => 'Month '.$nextMonth.' due '.$nextInstallment->due_on->format('d-m-Y').' · in '.$daysLeft.' days',
+            $daysLeft === 1 => 'Month '.$nextMonth.' due tomorrow',
+            $daysLeft === 0 => 'Month '.$nextMonth.' due today',
+            default => 'Month '.$nextMonth.' is '.abs($daysLeft).' '.(abs($daysLeft) === 1 ? 'day' : 'days').' late',
         };
         $dueTone = $daysLeft !== null ? ($daysLeft < 0 ? 'is-late' : ($daysLeft <= 1 ? 'is-soon' : '')) : '';
         $statusClass = ! $open ? 'is-matured' : ($nextInstallment ? 'is-active' : 'is-ready');
@@ -86,7 +86,7 @@
                 <div class="card-body">
                     <div class="due-pay-head">
                         <div>
-                            <div class="stat-label">Collect month {{ $paidCount + 1 }} of {{ $total }}</div>
+                            <div class="stat-label">Collect month {{ $nextMonth }} of {{ $total }}</div>
                             <div class="text-secondary small">Due {{ $nextInstallment->due_on->format('d-m-Y') }}@if ($fixed) · this scheme collects {{ $money((string) $enrollment->scheme->monthly_amount) }} each month @endif</div>
                         </div>
                         @if ($fixed)
@@ -166,6 +166,95 @@
         @endcan
     @endif
 
+    @can('create', App\Models\GoldScheme::class)
+        <div class="card mb-3 no-print">
+            <div class="card-header bg-white">Months <span class="text-secondary small">· save each month on its own row</span></div>
+            @if ($errors->any())
+                <div class="card-body pb-0">
+                    <div class="alert alert-danger py-2 mb-2">
+                        @foreach ($errors->all() as $message)
+                            <div>{{ $message }}</div>
+                        @endforeach
+                    </div>
+                </div>
+            @endif
+            {{-- Each row has its own form. The inputs in the row point at it with the form attribute, so saving one row leaves the others alone. --}}
+            @foreach ($enrollment->installments as $row)
+                <form id="row-{{ $row->id }}" method="POST" action="{{ route('enrollments.installments.row', [$enrollment, $row]) }}">
+                    @csrf
+                    @method('PUT')
+                </form>
+            @endforeach
+            <div class="table-responsive">
+                <table class="table mb-0 align-middle">
+                    <thead>
+                        <tr>
+                            <th>Month</th>
+                            <th>Due</th>
+                            <th class="num">Amount ₹</th>
+                            <th>Paid on</th>
+                            <th>Paid by</th>
+                            <th>Reference</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($enrollment->installments as $row)
+                            @php
+                                $paid = $row->paid_at !== null;
+                                // Months are paid in order: a paid month can be corrected, only the oldest unpaid month can be recorded.
+                                $waiting = ! $paid && $row->id !== $nextInstallment?->id;
+                                $editable = $paid || ($open && ! $waiting);
+                                $amountEditable = $editable && $open && ! $fixed;
+                                $payment = $row->payment;
+                                $formId = 'row-'.$row->id;
+                            @endphp
+                            <tr id="month-{{ $row->id }}">
+                                <td>{{ $loop->iteration }}</td>
+                                <td class="text-nowrap">{{ $row->due_on->format('d-m-Y') }}</td>
+                                <td class="num">
+                                    @if ($amountEditable)
+                                        <input class="form-control form-control-sm text-end" style="min-width: 7rem" name="amount" form="{{ $formId }}" value="{{ $paid ? number_format((float) $row->amount, 2, '.', '') : '' }}" inputmode="decimal" placeholder="Amount" aria-label="Amount for month {{ $loop->iteration }}" required>
+                                    @else
+                                        {{ $paid || $fixed ? $money((string) $row->amount) : '—' }}
+                                        @if ($editable)
+                                            <input type="hidden" name="amount" form="{{ $formId }}" value="{{ number_format((float) ($paid ? $row->amount : $enrollment->scheme?->monthly_amount), 2, '.', '') }}">
+                                        @endif
+                                    @endif
+                                </td>
+                                <td>
+                                    <input class="form-control form-control-sm" type="date" name="paid_on" form="{{ $formId }}" value="{{ $paid ? $row->paid_at->timezone(config('app.timezone'))->format('Y-m-d') : now()->toDateString() }}" min="{{ $enrollment->started_on?->toDateString() }}" max="{{ now()->toDateString() }}" aria-label="Paid on for month {{ $loop->iteration }}" @disabled(! $editable) required>
+                                </td>
+                                <td>
+                                    <select class="form-select form-select-sm" name="method" form="{{ $formId }}" aria-label="Paid by for month {{ $loop->iteration }}" @disabled(! $editable)>
+                                        @foreach ($methods as $method)
+                                            <option value="{{ $method->value }}" @selected(($payment?->method?->value ?? 'cash') === $method->value)>{{ $method->label() }}</option>
+                                        @endforeach
+                                    </select>
+                                </td>
+                                <td>
+                                    <input class="form-control form-control-sm" name="reference" form="{{ $formId }}" value="{{ $payment?->reference }}" maxlength="80" placeholder="UPI ref, cheque no." aria-label="Reference for month {{ $loop->iteration }}" @disabled(! $editable)>
+                                </td>
+                                <td class="text-end text-nowrap">
+                                    @if ($editable)
+                                        <button class="btn btn-sm {{ $paid ? 'btn-outline-primary' : 'btn-primary' }}" type="submit" form="{{ $formId }}">
+                                            <i class="bi bi-check-lg"></i> {{ $paid ? 'Save row' : 'Record payment' }}
+                                        </button>
+                                    @elseif ($waiting && $open)
+                                        <span class="small text-secondary"><i class="bi bi-lock"></i> Pay month {{ $nextMonth }} first</span>
+                                    @endif
+                                </td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+            <div class="card-body small text-secondary">
+                Months are paid in order: the next month opens when the one before it is paid. A paid month can have its date, paid by and reference corrected here; the receipt changes with it. The amount of a paid month can change only while the scheme is open, and only for a scheme with a changing monthly amount.
+            </div>
+        </div>
+    @endcan
+
     <article class="invoice-sheet">
         @include('commerce.partials.shop-document-head', ['kicker' => 'Scheme passbook'])
         <table class="invoice-parties">
@@ -195,6 +284,8 @@
                     <th>Due</th>
                     <th class="num">Amount</th>
                     <th>Paid on</th>
+                    <th>Paid by</th>
+                    <th>Reference</th>
                 </tr>
             </thead>
             <tbody>
@@ -204,6 +295,8 @@
                         <td>{{ $installment->due_on->format('d-m-Y') }}</td>
                         <td class="num">{{ $installment->paid_at || $fixed ? $money((string) $installment->amount) : '—' }}</td>
                         <td>{{ $installment->paid_at ? $installment->paid_at->timezone(config('app.timezone'))->format('d-m-Y') : 'Due' }}</td>
+                        <td>{{ $installment->payment?->method?->label() ?? '—' }}</td>
+                        <td>{{ $installment->payment?->reference ?: '—' }}</td>
                     </tr>
                 @endforeach
             </tbody>

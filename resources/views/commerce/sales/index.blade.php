@@ -11,9 +11,13 @@
     </div>
     <form class="filter-bar" method="GET" action="{{ route('sales.index') }}">
         <div class="row g-2 align-items-end">
-            <div class="col-lg-4">
+            <div class="col-lg-3">
                 <label class="form-label" for="bill-search">Invoice, customer, or mobile</label>
                 <input class="form-control" id="bill-search" name="search" value="{{ $search }}" placeholder="INV-2026 or a mobile number">
+            </div>
+            <div class="col-md-2">
+                <label class="form-label" for="bill-order">Order no.</label>
+                <input class="form-control" id="bill-order" name="order" value="{{ $orderSearch }}" placeholder="ORD-2026-27-0002">
             </div>
             <div class="col-md-2">
                 <label class="form-label" for="bill-from">From</label>
@@ -33,7 +37,7 @@
             </div>
             <div class="col-auto d-flex gap-2">
                 <button class="btn btn-outline-secondary" type="submit"><i class="bi bi-funnel"></i> Filter</button>
-                @if ($search !== '' || $from !== '' || $to !== '' || $status !== 'all')
+                @if ($search !== '' || $orderSearch !== '' || $from !== '' || $to !== '' || $status !== 'all')
                     <a class="btn btn-outline-secondary" href="{{ route('sales.index') }}">Clear</a>
                 @endif
             </div>
@@ -66,7 +70,7 @@
                 <tbody>
                     @forelse ($sales as $sale)
                         <tr>
-                            <td>{{ $sale->number }}</td>
+                            <td>{{ $sale->number }}@if ($sale->advanceOrder)<div class="small text-secondary">Order {{ $sale->advanceOrder->number }}</div>@endif</td>
                             <td>
                                 <div>{{ $sale->customer?->name }}</div>
                                 <div class="small text-secondary">{{ $sale->customer?->mobile }}</div>

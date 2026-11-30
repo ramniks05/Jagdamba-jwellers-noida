@@ -55,8 +55,18 @@ class SaleController extends Controller
         $from = $this->dateQuery($request->query('from'));
         $to = $this->dateQuery($request->query('to'));
         $status = in_array($request->query('status'), ['paid', 'due'], true) ? (string) $request->query('status') : 'all';
+        $orderSearch = trim((string) $request->query('order', ''));
 
-        $query = Sale::query()->with(['customer', 'lines:id,sale_id,name,metal_name,purity_name']);
+        $query = Sale::query()->with([
+            'customer',
+            'lines:id,sale_id,name,metal_name,purity_name',
+            'advanceOrder:id,sale_id,number',
+        ]);
+        if ($orderSearch !== '') {
+            $query->whereHas('advanceOrder', function ($orders) use ($orderSearch): void {
+                $orders->where('number', 'like', '%'.$orderSearch.'%');
+            });
+        }
         if ($search !== '') {
             $query->where(function ($builder) use ($search): void {
                 $builder->where('number', 'like', '%'.$search.'%')
@@ -90,6 +100,7 @@ class SaleController extends Controller
             'sales' => $query->withSum('lines as net_weight', 'net_weight')->withSum('lines as gross_weight', 'gross_weight')->orderByRaw('date(sold_at) desc')->orderByDesc('number')->paginate(20)->withQueryString(),
             'weights' => $weightRows,
             'search' => $search,
+            'orderSearch' => $orderSearch,
             'from' => $from ?? '',
             'to' => $to ?? '',
             'status' => $status,
@@ -142,7 +153,7 @@ class SaleController extends Controller
         $sale?->loadMissing('stockTray');
         $draft = $sale ? $this->invoiceDraft($sale, $sales) : null;
         $order = $request->filled('order')
-            ? AdvanceOrder::query()->with(['customer', 'metalType', 'purity', 'lines'])->where('uuid', (string) $request->query('order'))->whereIn('status', AdvanceOrder::OPEN)->first()
+            ? AdvanceOrder::query()->with(['customer', 'metalType', 'purity', 'lines.metalType', 'lines.purity'])->where('uuid', (string) $request->query('order'))->whereIn('status', AdvanceOrder::OPEN)->first()
             : null;
         if (! $order && $sale) {
             $sale->loadMissing([

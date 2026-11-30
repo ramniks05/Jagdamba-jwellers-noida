@@ -398,6 +398,63 @@ class AdvanceOrderTest extends TestCase
         $this->assertSame('52.000', (string) $order->expected_weight);
     }
 
+    public function test_sales_list_can_be_filtered_by_order_number_to_find_its_bill(): void
+    {
+        [$owner, $gold, $purity] = $this->counter();
+        $customer = $this->customer($owner);
+        $order = $this->book($owner, $customer, $gold, $purity, '20000');
+        $this->rate($owner, $gold, $purity, '6000');
+        $this->actingAs($owner)->post(route('orders.ready', $order))->assertRedirect();
+        $item = $this->piece($owner, $gold, $purity, 'ORD02');
+
+        $this->actingAs($owner)->post(route('sales.store'), [
+            'customer_uuid' => $customer->uuid,
+            'order_uuid' => $order->uuid,
+            'item_ids' => [$item->uuid],
+            'discount' => '0',
+            'payments' => [['method' => 'cash', 'amount' => '31500']],
+        ])->assertRedirect();
+        $this->seeShop($owner);
+        $sale = Sale::query()->latest('id')->firstOrFail();
+
+        $this->actingAs($owner)->get(route('sales.index', ['order' => $order->number]))
+            ->assertOk()
+            ->assertSee($sale->number)
+            ->assertSee('Order '.$order->number, false);
+
+        $this->actingAs($owner)->get(route('sales.index', ['order' => 'ORD-2099-00-9999']))
+            ->assertOk()
+            ->assertDontSee($sale->number)
+            ->assertSee('No bills match this filter.');
+    }
+
+    public function test_the_new_bill_page_carries_every_item_of_the_order_for_prefill(): void
+    {
+        [$owner, $gold] = $this->counter();
+        $purity22 = Purity::query()->where('code', '22K')->firstOrFail();
+        $purity18 = Purity::query()->where('code', '18K')->firstOrFail();
+        $this->rate($owner, $gold, $purity18, '4800');
+        $customer = $this->customer($owner);
+
+        $payload = $this->booking($customer, $gold, $purity22, '20000');
+        unset($payload['description'], $payload['metal_uuid'], $payload['purity_uuid'], $payload['expected_weight']);
+        $payload['lines'] = [
+            ['item_name' => 'Bridal necklace', 'metal_uuid' => $gold->uuid, 'purity_uuid' => $purity22->uuid, 'expected_weight' => '20', 'rate_per_gram' => '5000', 'estimated_making' => '1500'],
+            ['item_name' => 'Nose pin', 'metal_uuid' => $gold->uuid, 'purity_uuid' => $purity18->uuid, 'expected_weight' => '1', 'rate_per_gram' => '4800'],
+        ];
+        $this->actingAs($owner)->post(route('orders.store'), $payload)->assertSessionHasNoErrors();
+        $this->seeShop($owner);
+        $order = AdvanceOrder::query()->latest('id')->firstOrFail();
+
+        $this->actingAs($owner)->get(route('sales.create', ['order' => $order->uuid]))
+            ->assertOk()
+            ->assertSee('"name":"Bridal necklace"', false)
+            ->assertSee('"name":"Nose pin"', false)
+            ->assertSee('"metal":"Gold 22K"', false)
+            ->assertSee('"making":"1500.00"', false)
+            ->assertSee('"expected_weight":"20.000"', false);
+    }
+
     public function test_every_item_in_an_order_needs_a_name(): void
     {
         [$owner, $gold, $purity] = $this->counter();

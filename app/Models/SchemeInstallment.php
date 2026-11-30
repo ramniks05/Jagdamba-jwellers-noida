@@ -25,4 +25,9 @@ class SchemeInstallment extends Model
     {
         return $this->belongsTo(SchemeEnrollment::class, 'scheme_enrollment_id');
     }
+
+    public function payment(): BelongsTo
+    {
+        return $this->belongsTo(Payment::class);
+    }
 }

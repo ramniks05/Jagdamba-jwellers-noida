@@ -11,6 +11,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Category;
 use App\Models\Customer;
 use App\Models\Branch;
+use App\Models\GoldScheme;
 use App\Models\Item;
 use App\Models\LedgerEntry;
 use App\Models\MetalStockMovement;
@@ -22,6 +23,8 @@ use App\Models\Sale;
 use App\Models\SaleLine;
 use App\Models\SaleRetailLine;
 use App\Models\SaleReturnLine;
+use App\Models\SchemeEnrollment;
+use App\Models\SchemeInstallment;
 use App\Models\StockLocation;
 use App\Models\StockTray;
 use App\Models\Supplier;
@@ -528,6 +531,153 @@ class ReportController extends Controller
         $amount = BigDecimal::of((string) $entry->amount);
 
         return $entry->direction === LedgerDirection::Credit ? $owed->plus($amount) : $owed->minus($amount);
+    }
+
+    /**
+     * Every scheme passbook in one list. The dates only drive the "these dates" figures and the
+     * paid / not paid filters; the list itself is every member that matches the other filters.
+     */
+    public function schemes(Request $request, NumberFormatService $format, CompanyContext $context): View
+    {
+        $this->authorize('reports.view');
+        $company = $context->company();
+        $today = now()->toDateString();
+        $from = $this->dateQuery($request->query('from')) ?? now()->startOfMonth()->toDateString();
+        $to = $this->dateQuery($request->query('to')) ?? $today;
+
+        if ($from > $to) {
+            [$from, $to] = [$to, $from];
+        }
+
+        $search = trim((string) $request->query('search', ''));
+        $schemeUuid = trim((string) $request->query('scheme', ''));
+        $statuses = [
+            'active' => 'Paying',
+            'late' => 'Late',
+            'ready' => 'Ready to mature',
+            'matured' => 'Matured',
+            'paid' => 'Paid in these dates',
+            'unpaid' => 'Not paid in these dates',
+        ];
+        $status = array_key_exists((string) $request->query('status'), $statuses) ? (string) $request->query('status') : 'all';
+        $sorts = ['number' => 'Passbook no.', 'late' => 'Most months late', 'name' => 'Customer name', 'collected' => 'Most collected'];
+        $sort = array_key_exists((string) $request->query('sort'), $sorts) ? (string) $request->query('sort') : 'number';
+
+        $late = fn ($months) => $months->whereNull('paid_at')->where('due_on', '<', $today);
+        $paidInRange = fn ($months) => $months->whereNotNull('paid_at')->whereDate('paid_at', '>=', $from)->whereDate('paid_at', '<=', $to);
+
+        $query = SchemeEnrollment::query()
+            ->when($schemeUuid !== '', fn ($rows) => $rows->whereHas('scheme', fn ($schemes) => $schemes->withTrashed()->where('uuid', $schemeUuid)))
+            ->when($search !== '', function ($rows) use ($search): void {
+                $like = $this->like($search);
+                $rows->where(fn ($inner) => $inner->where('number', 'like', $like)
+                    ->orWhereHas('customer', fn ($customers) => $customers->where('name', 'like', $like)->orWhere('mobile', 'like', $like)->orWhere('code', 'like', $like)));
+            })
+            ->when(in_array($status, ['active', 'late', 'ready', 'unpaid'], true), fn ($rows) => $rows->where('status', 'active'))
+            ->when($status === 'matured', fn ($rows) => $rows->where('status', 'matured'))
+            ->when($status === 'late', fn ($rows) => $rows->whereHas('installments', $late))
+            ->when($status === 'ready', fn ($rows) => $rows->whereDoesntHave('installments', fn ($months) => $months->whereNull('paid_at')))
+            ->when($status === 'paid', fn ($rows) => $rows->whereHas('installments', $paidInRange))
+            ->when($status === 'unpaid', fn ($rows) => $rows
+                ->where('started_on', '<=', $to)
+                ->whereHas('installments', fn ($months) => $months->whereNull('paid_at'))
+                ->whereDoesntHave('installments', $paidInRange));
+
+        $ids = (clone $query)->select('scheme_enrollments.id');
+        $members = (clone $query)->toBase()
+            ->selectRaw("count(*) as members, coalesce(sum(case when status = 'active' then 1 else 0 end), 0) as active, coalesce(sum(case when status = 'matured' then 1 else 0 end), 0) as matured")
+            ->selectRaw("coalesce(sum(case when status = 'matured' and date(matured_at) between ? and ? then 1 else 0 end), 0) as closed", [$from, $to])
+            ->selectRaw("coalesce(sum(case when status = 'matured' and date(matured_at) between ? and ? then maturity_amount else 0 end), 0) as closed_value", [$from, $to])
+            ->first();
+        $sums = SchemeInstallment::query()->whereIn('scheme_enrollment_id', $ids)->toBase()
+            ->selectRaw('coalesce(sum(case when paid_at is not null then amount else 0 end), 0) as collected')
+            ->selectRaw('coalesce(sum(case when paid_at is not null and date(paid_at) between ? and ? then amount else 0 end), 0) as in_range', [$from, $to])
+            ->selectRaw('coalesce(sum(case when paid_at is not null and date(paid_at) between ? and ? then 1 else 0 end), 0) as in_range_months', [$from, $to])
+            ->selectRaw('coalesce(sum(case when paid_at is null and due_on < ? then 1 else 0 end), 0) as late_months', [$today])
+            ->selectRaw('coalesce(sum(case when paid_at is null and due_on < ? then amount else 0 end), 0) as late_amount', [$today])
+            ->first();
+        $lateMembers = (clone $query)->where('status', 'active')->whereHas('installments', $late)->count();
+        $readyMembers = (clone $query)->where('status', 'active')->whereDoesntHave('installments', fn ($rows) => $rows->whereNull('paid_at'))->count();
+
+        $byScheme = collect();
+
+        if ($schemeUuid === '') {
+            $grouped = SchemeInstallment::query()->toBase()
+                ->join('scheme_enrollments', 'scheme_enrollments.id', '=', 'scheme_installments.scheme_enrollment_id')
+                ->whereIn('scheme_installments.scheme_enrollment_id', $ids)
+                ->groupBy('scheme_enrollments.gold_scheme_id')
+                ->select('scheme_enrollments.gold_scheme_id')
+                ->selectRaw('count(distinct scheme_enrollments.id) as members')
+                ->selectRaw("count(distinct case when scheme_enrollments.status = 'active' then scheme_enrollments.id end) as active")
+                ->selectRaw('coalesce(sum(case when scheme_installments.paid_at is not null then scheme_installments.amount else 0 end), 0) as collected')
+                ->selectRaw('coalesce(sum(case when scheme_installments.paid_at is not null and date(scheme_installments.paid_at) between ? and ? then scheme_installments.amount else 0 end), 0) as in_range', [$from, $to])
+                ->selectRaw('coalesce(sum(case when scheme_installments.paid_at is null and scheme_installments.due_on < ? then 1 else 0 end), 0) as late_months', [$today])
+                ->get();
+            $names = GoldScheme::withTrashed()->whereIn('id', $grouped->pluck('gold_scheme_id'))->get()->keyBy('id');
+            $byScheme = $grouped
+                ->map(fn ($row) => [
+                    'scheme' => $names->get($row->gold_scheme_id),
+                    'members' => (int) $row->members,
+                    'active' => (int) $row->active,
+                    'collected' => $this->decimal($row->collected),
+                    'in_range' => $this->decimal($row->in_range),
+                    'late_months' => (int) $row->late_months,
+                ])
+                ->sortBy(fn (array $row) => $row['scheme']?->name)
+                ->values();
+        }
+
+        $query->with(['scheme' => fn ($schemes) => $schemes->withTrashed(), 'customer'])
+            ->withCount([
+                'installments',
+                'installments as paid_count' => fn ($rows) => $rows->whereNotNull('paid_at'),
+                'installments as late_count' => $late,
+            ])
+            ->withSum(['installments as collected' => fn ($rows) => $rows->whereNotNull('paid_at')], 'amount')
+            ->withSum(['installments as in_range' => $paidInRange], 'amount')
+            ->withMin(['installments as next_due' => fn ($rows) => $rows->whereNull('paid_at')], 'due_on');
+        match ($sort) {
+            'late' => $query->orderByDesc('late_count')->orderBy('next_due'),
+            'name' => $query->orderBy(Customer::query()->select('name')->whereColumn('customers.id', 'scheme_enrollments.customer_id')->limit(1)),
+            'collected' => $query->orderByDesc('collected'),
+            default => $query->orderBy('number'),
+        };
+        $query->orderBy('scheme_enrollments.id');
+
+        $money = fn (string $amount) => $format->money($amount, $company);
+        $first = SchemeEnrollment::query()->min('started_on');
+        $yearStart = now()->month >= 4 ? now()->startOfYear()->addMonths(3) : now()->subYear()->startOfYear()->addMonths(3);
+
+        return view('commerce.reports.schemes', [
+            'rows' => $this->page($query, $request, (int) $members->members),
+            'byScheme' => $byScheme,
+            'schemes' => GoldScheme::query()->orderByDesc('is_active')->orderBy('name')->get(['uuid', 'code', 'name', 'is_active']),
+            'statuses' => $statuses,
+            'sorts' => $sorts,
+            'filters' => ['search' => $search, 'scheme' => $schemeUuid, 'status' => $status, 'sort' => $sort, 'from' => $from, 'to' => $to],
+            'ranges' => [
+                'This month' => [now()->startOfMonth()->toDateString(), $today],
+                'Last month' => [now()->subMonthNoOverflow()->startOfMonth()->toDateString(), now()->subMonthNoOverflow()->endOfMonth()->toDateString()],
+                'This financial year' => [$yearStart->toDateString(), $today],
+                'All time' => [$first ? Carbon::parse($first)->toDateString() : $today, $today],
+            ],
+            'memberCount' => (int) $members->members,
+            'activeCount' => (int) $members->active,
+            'maturedCount' => (int) $members->matured,
+            'closedCount' => (int) $members->closed,
+            'closedValue' => $this->decimal($members->closed_value),
+            'collected' => $this->decimal($sums->collected),
+            'inRange' => $this->decimal($sums->in_range),
+            'inRangeMonths' => (int) $sums->in_range_months,
+            'lateMembers' => $lateMembers,
+            'lateMonths' => (int) $sums->late_months,
+            'lateAmount' => $this->decimal($sums->late_amount),
+            'readyMembers' => $readyMembers,
+            'today' => $today,
+            'perPage' => $this->perPage($request),
+            'company' => $company,
+            'money' => $money,
+        ]);
     }
 
     public function trays(Request $request, NumberFormatService $format, CompanyContext $context): View

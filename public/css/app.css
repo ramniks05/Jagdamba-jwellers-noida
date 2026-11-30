@@ -2895,7 +2895,8 @@ a {
     color: #5c5148;
 }
 
-.order-status.is-cancelled {
+.order-status.is-cancelled,
+.order-status.is-late {
     background: #fbe4e4;
     color: #a12a2a;
 }

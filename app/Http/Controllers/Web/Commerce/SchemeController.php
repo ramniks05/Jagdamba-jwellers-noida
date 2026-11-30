@@ -6,10 +6,12 @@ use App\Enums\PaymentMethod;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Commerce\SchemeEnrollRequest;
 use App\Http\Requests\Commerce\SchemeInstallmentRequest;
+use App\Http\Requests\Commerce\SchemeInstallmentRowRequest;
 use App\Http\Requests\Commerce\SchemeRequest;
 use App\Models\Customer;
 use App\Models\GoldScheme;
 use App\Models\SchemeEnrollment;
+use App\Models\SchemeInstallment;
 use App\Services\Commerce\SchemeBenefit;
 use App\Services\Commerce\SchemeService;
 use App\Services\Foundation\NumberFormatService;
@@ -106,7 +108,7 @@ class SchemeController extends Controller
     public function enrollment(SchemeEnrollment $enrollment, NumberFormatService $format, CompanyContext $context, SchemeBenefit $benefit, SettingService $settings): View
     {
         $this->authorize('view', $enrollment);
-        $enrollment->load(['scheme', 'customer', 'installments']);
+        $enrollment->load(['scheme', 'customer', 'installments.payment']);
         $installments = $enrollment->installments->sortBy([['due_on', 'asc'], ['id', 'asc']])->values();
         $enrollment->setRelation('installments', $installments);
         $paid = $installments->whereNotNull('paid_at');
@@ -138,10 +140,14 @@ class SchemeController extends Controller
             .'Collected '.$money((string) $collected)."\n"
             .'Customer gets '.($gets !== null ? $money($gets) : 'the closing amount after every month is paid');
 
+        $nextInstallment = $installments->first(fn ($row) => $row->paid_at === null);
+
         return view('commerce.schemes.enrollment', [
             'enrollment' => $enrollment,
             'company' => $company,
-            'nextInstallment' => $installments->first(fn ($row) => $row->paid_at === null),
+            'nextInstallment' => $nextInstallment,
+            // Months can be paid out of order, so the month number comes from the row, not from the count paid.
+            'nextMonth' => $nextInstallment ? $installments->search(fn ($row) => $row->id === $nextInstallment->id) + 1 : null,
             'paidCount' => $paid->count(),
             'collected' => (string) $collected,
             'closing' => $closing,
@@ -161,6 +167,15 @@ class SchemeController extends Controller
         $schemes->pay($enrollment, $request->validated(), $request->user()?->id);
 
         return redirect()->route('enrollments.show', $enrollment)->with('status', 'Installment saved.');
+    }
+
+    public function installmentRow(SchemeInstallmentRowRequest $request, SchemeEnrollment $enrollment, SchemeInstallment $installment, SchemeService $schemes): RedirectResponse
+    {
+        $saved = $schemes->saveRow($enrollment, $installment, $request->validated(), $request->user()?->id);
+
+        return redirect()->route('enrollments.show', $enrollment)
+            ->withFragment('month-'.$saved->id)
+            ->with('status', 'Month saved.');
     }
 
     public function mature(SchemeEnrollment $enrollment, SchemeService $schemes): RedirectResponse

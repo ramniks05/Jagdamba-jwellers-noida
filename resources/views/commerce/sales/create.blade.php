@@ -167,6 +167,7 @@
                 <div class="bill-panel card mb-0 d-none" id="bill-panel-weigh" role="tabpanel">
                     <div class="card-header bg-white">Weigh and bill</div>
                     <div class="card-body">
+                        <div class="mb-2 d-none" id="order-items"></div>
                         <div class="mt-0">
                             <label class="form-label" for="weigh-category">Category</label>
                             <select class="form-select" id="weigh-category">
@@ -401,7 +402,7 @@
                         @enderror
                         <p class="text-secondary small d-none mb-2" id="bill-note"></p>
                         <label class="form-label" for="notes">Note</label>
-                        <input class="form-control" id="notes" name="notes" value="{{ old('notes', $sale?->notes) }}">
+                        <input class="form-control" id="notes" name="notes" value="{{ old('notes', $sale ? $sale->notes : $order?->design_notes) }}">
                     </div>
                 </div>
                 <div class="card mb-3">
@@ -488,15 +489,24 @@
         'exclusive' => $taxExclusive,
         'round' => $roundRupee,
         'order' => $order ? [
+            'number' => $order->number,
+            'description' => $order->description,
+            'metal' => trim($order->metalType?->name.' '.$order->purity?->name),
             'metal_type_id' => $order->metal_type_id,
             'purity_id' => $order->purity_id,
             'rate' => (string) $order->rate_per_gram,
+            'expected_weight' => (string) $order->expected_weight,
+            'making' => (string) $order->estimated_making,
             'lines' => $order->lines->isNotEmpty()
-                ? $order->lines->map(fn ($line) => [
+                ? $order->lines->values()->map(fn ($line) => [
+                    'name' => $line->item_name ?: $order->description,
+                    'metal' => trim($line->metalType?->name.' '.$line->purity?->name),
                     'metal_type_id' => $line->metal_type_id,
                     'purity_id' => $line->purity_id,
                     'rate' => (string) $line->rate_per_gram,
-                ])->values()->all()
+                    'expected_weight' => (string) $line->expected_weight,
+                    'making' => (string) $line->estimated_making,
+                ])->all()
                 : null,
             'advance' => (float) $order->advanceHeld(),
         ] : null,
@@ -553,6 +563,8 @@
         const freshLines = [];
         const retailLines = [];
         let editingIndex = null;
+        // Index of the order item currently loaded into the weigh form, or null.
+        let orderLoadedIndex = null;
         let weighDefaults = null;
         let rateEdited = false;
         let customer = bill.customers.find((row) => row.uuid === document.getElementById('customer-uuid').value) || null;
@@ -943,12 +955,131 @@
 
         function resetWeigh() {
             editingIndex = null;
+            orderLoadedIndex = null;
             applyWeigh(weighDefaults, false);
             showEditing();
         }
 
+        // Items booked on the order. An order always has at least one line; older orders are one item.
+        function orderItems() {
+            if (!bill.order) return [];
+            if (bill.order.lines?.length) return bill.order.lines;
+
+            return [{
+                name: bill.order.description,
+                metal: bill.order.metal,
+                metal_type_id: bill.order.metal_type_id,
+                purity_id: bill.order.purity_id,
+                rate: bill.order.rate,
+                expected_weight: bill.order.expected_weight,
+                making: bill.order.making,
+            }];
+        }
+
+        // Order items not yet on this bill (only for a new bill made from an order).
+        function orderPendingIndexes() {
+            if (!bill.order || bill.editing) return [];
+            const onBill = new Set(freshLines.map((row) => row.orderLine).filter((value) => value !== undefined));
+
+            return orderItems().map((_, index) => index).filter((index) => !onBill.has(index));
+        }
+
+        // The category whose name appears in the order item name, e.g. "Rope chain" -> "Chain".
+        function categoryForName(name) {
+            const text = String(name || '').toLowerCase();
+            let match = { value: '', length: 0 };
+            document.querySelectorAll('#weigh-category option[value]:not([value=""])').forEach((option) => {
+                const categoryName = (option.dataset.name || option.textContent).trim().toLowerCase();
+                if (categoryName !== '' && text.includes(categoryName) && categoryName.length > match.length) {
+                    match = { value: option.value, length: categoryName.length };
+                }
+            });
+
+            return match.value;
+        }
+
+        // Puts an order item into the weigh form: name, metal, purity, expected weight as gross,
+        // the estimated making as a fixed amount, and the locked rate. The weight is then checked on the scale.
+        function loadOrderItem(index) {
+            const line = orderItems()[index];
+            if (!line) return;
+            const metal = Array.from(document.querySelectorAll('#weigh-metal option')).find((row) => row.dataset.id === String(line.metal_type_id));
+            const purity = Array.from(document.querySelectorAll('#weigh-purity option')).find((row) => row.dataset.id === String(line.purity_id));
+            const fixedMaking = document.querySelector('#weigh-making option[data-code="fixed"]');
+            editingIndex = null;
+            orderLoadedIndex = index;
+            applyWeigh({
+                name: line.name,
+                huid: '',
+                product: categoryForName(line.name),
+                metal: metal ? metal.value : '',
+                purity: purity ? purity.value : '',
+                location: document.getElementById('weigh-location').value,
+                net: '',
+                gross: String(line.expected_weight),
+                stone: '',
+                other: '',
+                making: fixedMaking ? fixedMaking.value : '',
+                makingValue: Number(line.making || 0) > 0 ? String(line.making) : '',
+                wastage: '',
+                wastageValue: '',
+                own: '0',
+                rate: '',
+                stones: [],
+            }, false);
+            showEditing();
+            renderOrderItems();
+        }
+
+        function loadNextOrderItem() {
+            const [next] = orderPendingIndexes();
+            if (next !== undefined) loadOrderItem(next);
+        }
+
+        // The "From order" panel: each item with Load, or On bill once it is added.
+        function renderOrderItems() {
+            const box = document.getElementById('order-items');
+            if (!bill.order || bill.editing || orderItems().length === 0) {
+                box.classList.add('d-none');
+                box.replaceChildren();
+                return;
+            }
+            const onBill = new Set(freshLines.map((row) => row.orderLine).filter((value) => value !== undefined));
+            const title = document.createElement('div');
+            title.className = 'small fw-semibold mb-1';
+            title.textContent = 'From order ' + bill.order.number;
+            const rows = orderItems().map((line, index) => {
+                const row = document.createElement('div');
+                row.className = 'd-flex align-items-center justify-content-between gap-2 py-1 border-bottom';
+                const label = document.createElement('div');
+                label.className = 'small';
+                label.textContent = line.name + ' · ' + line.metal + ' · expected ' + Number(line.expected_weight).toFixed(3) + ' g';
+                const action = document.createElement('div');
+                if (onBill.has(index)) {
+                    action.innerHTML = '<span class="badge text-bg-success">On bill</span>';
+                } else {
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'btn btn-sm btn-outline-primary';
+                    button.dataset.orderLoad = String(index);
+                    button.textContent = 'Load';
+                    action.appendChild(button);
+                }
+                row.append(label, action);
+                return row;
+            });
+            box.replaceChildren(title, ...rows);
+            box.classList.remove('d-none');
+        }
+
+        document.getElementById('order-items').addEventListener('click', (event) => {
+            const button = event.target.closest('[data-order-load]');
+            if (button) loadOrderItem(Number(button.dataset.orderLoad));
+        });
+
         function editLine(index) {
             editingIndex = index;
+            orderLoadedIndex = null;
             applyWeigh(freshLines[index].form, true);
             showEditing();
             renderBill();
@@ -1130,6 +1261,7 @@
         bindRetailPanel();
 
         function renderBill() {
+            renderOrderItems();
             const body = document.getElementById('bill-lines');
             const inputs = document.getElementById('bill-piece-inputs');
             body.innerHTML = '';
@@ -1880,6 +2012,8 @@
                     rate_per_gram: readRate().toFixed(2),
                 },
             };
+            const fromOrder = editingIndex === null ? orderLoadedIndex : null;
+            if (fromOrder !== null) entry.orderLine = fromOrder;
             if (editingIndex !== null) {
                 freshLines[editingIndex] = entry;
             } else {
@@ -1888,6 +2022,7 @@
             saveBillDraft();
             resetWeigh();
             renderBill();
+            if (fromOrder !== null) loadNextOrderItem();
         });
         document.getElementById('weigh-cancel').addEventListener('click', () => {
             resetWeigh();
@@ -1977,6 +2112,7 @@
             if (bill.fixedPrevious) document.getElementById('include-previous').checked = false;
         } else {
             restoreBillDraft();
+            if (bill.order) loadNextOrderItem();
         }
         const initBillTooltips = (root = document) => {
             root.querySelectorAll('[data-bs-toggle="tooltip"]').forEach((node) => bootstrap.Tooltip.getOrCreateInstance(node));

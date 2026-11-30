@@ -188,6 +188,7 @@ Route::middleware(['auth', 'company.context'])->group(function () {
     Route::post('schemes/{scheme}/enroll', [SchemeController::class, 'enroll'])->name('schemes.enroll');
     Route::get('enrollments/{enrollment}', [SchemeController::class, 'enrollment'])->name('enrollments.show');
     Route::post('enrollments/{enrollment}/installments', [SchemeController::class, 'installment'])->name('enrollments.installments.store');
+    Route::put('enrollments/{enrollment}/installments/{installment}', [SchemeController::class, 'installmentRow'])->scopeBindings()->name('enrollments.installments.row');
     Route::post('enrollments/{enrollment}/mature', [SchemeController::class, 'mature'])->name('enrollments.mature');
 
     Route::get('reports/stock', [ReportController::class, 'stock'])->name('reports.stock');
@@ -198,6 +199,7 @@ Route::middleware(['auth', 'company.context'])->group(function () {
     Route::get('reports/sales', [ReportController::class, 'sales'])->name('reports.sales');
     Route::get('reports/outstanding', [ReportController::class, 'outstanding'])->name('reports.outstanding');
     Route::get('reports/suppliers', [ReportController::class, 'suppliers'])->name('reports.suppliers');
+    Route::get('reports/schemes', [ReportController::class, 'schemes'])->name('reports.schemes');
     Route::get('reports/trays', [ReportController::class, 'trays'])->name('reports.trays');
     Route::get('reports/other-items', [ReportController::class, 'otherItems'])->name('reports.other-items');
 });
