@@ -43,7 +43,7 @@
     @include('commerce.partials.weight-summary')
     <div class="row g-3 mb-3 no-print">
         <div class="col-md-3 col-6">
-            <div class="card stat-card h-100"><div class="card-body"><div class="stat-label">Bills</div><div class="fw-semibold fs-5">{{ $billCount }}</div></div></div>
+            <div class="card stat-card h-100"><div class="card-body"><div class="stat-label">Bills</div><div class="fw-semibold fs-5">{{ $billCount }}</div>@if ($billRange !== '')<div class="small text-secondary">{{ $billRange }}</div>@endif</div></div>
         </div>
         <div class="col-md-3 col-6">
             <div class="card stat-card h-100"><div class="card-body"><div class="stat-label">Billed</div><div class="fw-semibold fs-5">{{ $total }}</div><div class="small text-secondary">GST {{ $tax }}</div></div></div>
@@ -64,7 +64,7 @@
             </div>
             <div class="text-end">
                 <div>{{ \Illuminate\Support\Carbon::parse($filters['from'])->format('d M Y') }} – {{ \Illuminate\Support\Carbon::parse($filters['to'])->format('d M Y') }}</div>
-                <div>{{ $billCount }} {{ $billCount === 1 ? 'bill' : 'bills' }}@if ($filters['payment'] === 'due') · balance due @elseif ($filters['payment'] === 'paid') · fully paid @endif</div>
+                <div>{{ $billCount }} {{ $billCount === 1 ? 'bill' : 'bills' }}@if ($billRange !== '') · {{ $billRange }}@endif @if ($filters['payment'] === 'due') · balance due @elseif ($filters['payment'] === 'paid') · fully paid @endif</div>
                 @if ($weights['rows'] !== [])
                     <div>Net {{ $weight($weights['net']) }} · Gross {{ $weight($weights['gross']) }}</div>
                 @endif
@@ -76,6 +76,7 @@
                     <tr>
                         <th>Invoice</th>
                         <th>Customer</th>
+                        <th>Item</th>
                         <th>When</th>
                         <th class="num">Net</th>
                         <th class="num">GST</th>
@@ -89,6 +90,7 @@
                         <tr>
                             <td class="text-nowrap"><a href="{{ route('sales.show', $sale) }}">{{ $sale->number }}</a></td>
                             <td>{{ $sale->customer?->name }}@if ($sale->customer?->mobile)<div class="small text-secondary">{{ $sale->customer->mobile }}</div>@endif</td>
+                            <td>@include('commerce.partials.sale-items', ['sale' => $sale])</td>
                             <td class="text-nowrap">{{ $sale->sold_at->timezone(config('app.timezone'))->format('d M Y H:i') }}</td>
                             <td class="num">{{ $weight((string) ($sale->net_weight ?? '0')) }}<div class="small text-secondary">Gross {{ $weight((string) ($sale->gross_weight ?? '0')) }}</div></td>
                             <td class="num">{{ $money(number_format((float) $sale->tax_amount + (float) $sale->making_tax_amount, 2, '.', '')) }}</td>
@@ -97,13 +99,13 @@
                             <td class="num {{ (float) $sale->balanceDue() > 0 ? 'is-late' : '' }}">{{ $money($sale->balanceDue()) }}</td>
                         </tr>
                     @empty
-                        <tr><td colspan="8">No bills for this filter.</td></tr>
+                        <tr><td colspan="9">No bills for this filter.</td></tr>
                     @endforelse
                 </tbody>
                 @if ($billCount > 0)
                     <tfoot>
                         <tr>
-                            <td colspan="3">Total · {{ $billCount }} {{ $billCount === 1 ? 'bill' : 'bills' }}</td>
+                            <td colspan="4">Total · {{ $billCount }} {{ $billCount === 1 ? 'bill' : 'bills' }}</td>
                             <td class="num">{{ $weight($weights['net']) }}</td>
                             <td class="num">{{ $tax }}</td>
                             <td class="num">{{ $total }}</td>

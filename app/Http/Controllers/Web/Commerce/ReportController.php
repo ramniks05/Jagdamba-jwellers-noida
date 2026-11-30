@@ -241,7 +241,7 @@ class ReportController extends Controller
         $weightRows = $weights->sales(clone $query);
 
         return view('commerce.reports.sales', [
-            'sales' => $this->page($query->with('customer')->withSum('lines as net_weight', 'net_weight')->withSum('lines as gross_weight', 'gross_weight')->orderByRaw('date(sold_at) asc')->orderBy('number'), $request, (int) $totals->bills),
+            'sales' => $this->page($query->with(['customer', 'lines:id,sale_id,name,metal_name,purity_name'])->withSum('lines as net_weight', 'net_weight')->withSum('lines as gross_weight', 'gross_weight')->orderByRaw('date(sold_at) asc')->orderBy('number'), $request, (int) $totals->bills),
             'weights' => $weightRows,
             'filters' => compact('search', 'from', 'to', 'payment'),
             'ranges' => [
@@ -251,6 +251,7 @@ class ReportController extends Controller
                 'Last month' => [now()->subMonthNoOverflow()->startOfMonth()->toDateString(), now()->subMonthNoOverflow()->endOfMonth()->toDateString()],
             ],
             'billCount' => (int) $totals->bills,
+            'billRange' => Sale::numberRange(clone $query),
             'tax' => $money($this->decimal($totals->tax)),
             'total' => $money($this->decimal($totals->total)),
             'paid' => $money($this->decimal($totals->paid)),

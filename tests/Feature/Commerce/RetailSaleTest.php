@@ -147,6 +147,29 @@ class RetailSaleTest extends TestCase
         $this->assertCount(0, $sale->charges);
     }
 
+    public function test_sales_list_and_report_show_the_first_and_last_bill_of_the_period(): void
+    {
+        $owner = $this->shopUser();
+        $buyer = $this->counterCustomer($owner);
+
+        for ($i = 0; $i < 3; $i++) {
+            $this->actingAs($owner)->post(route('sales.store'), $this->billWithCharges($buyer, [], '1000'))
+                ->assertRedirect();
+        }
+
+        $bills = Sale::query()->orderBy('id')->get();
+        $range = $bills->first()->number.' to '.$bills->last()->number;
+        $today = now()->toDateString();
+
+        $this->actingAs($owner)->get(route('sales.index', ['from' => $today, 'to' => $today]))
+            ->assertOk()
+            ->assertSee($range, false);
+
+        $this->actingAs($owner)->get(route('reports.sales', ['from' => $today, 'to' => $today]))
+            ->assertOk()
+            ->assertSee($range, false);
+    }
+
     public function test_bills_still_save_and_print_before_the_charges_migration_has_run(): void
     {
         $owner = $this->shopUser();

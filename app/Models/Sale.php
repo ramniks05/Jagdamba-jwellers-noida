@@ -7,6 +7,7 @@ use App\Models\Concerns\HasPublicUuid;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -104,6 +105,23 @@ class Sale extends Model
     public function charges(): HasMany
     {
         return $this->hasMany(SaleCharge::class)->orderBy('position')->orderBy('id');
+    }
+
+    /**
+     * "JJ/26-27/0003 to JJ/26-27/0007" for the posted bills in a query, in the same order the sales
+     * tables use (oldest first). One number when the period has a single bill, '' when it has none.
+     */
+    public static function numberRange(Builder $query): string
+    {
+        // reorder(): the caller's query may already carry the table's sort order.
+        $first = (clone $query)->reorder()->where('status', 'posted')->orderByRaw('date(sold_at) asc')->orderBy('number')->value('number');
+        $last = (clone $query)->reorder()->where('status', 'posted')->orderByRaw('date(sold_at) desc')->orderByDesc('number')->value('number');
+
+        if ($first === null || $last === null) {
+            return '';
+        }
+
+        return $first === $last ? $first : $first.' to '.$last;
     }
 
     /**

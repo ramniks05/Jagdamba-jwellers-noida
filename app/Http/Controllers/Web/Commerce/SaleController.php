@@ -56,7 +56,7 @@ class SaleController extends Controller
         $to = $this->dateQuery($request->query('to'));
         $status = in_array($request->query('status'), ['paid', 'due'], true) ? (string) $request->query('status') : 'all';
 
-        $query = Sale::query()->with('customer');
+        $query = Sale::query()->with(['customer', 'lines:id,sale_id,name,metal_name,purity_name']);
         if ($search !== '') {
             $query->where(function ($builder) use ($search): void {
                 $builder->where('number', 'like', '%'.$search.'%')
@@ -94,6 +94,7 @@ class SaleController extends Controller
             'to' => $to ?? '',
             'status' => $status,
             'billCount' => $matched->count(),
+            'billRange' => Sale::numberRange(clone $query),
             'billed' => $format->money((string) $billed, $company),
             'received' => $format->money((string) $received, $company),
             'due' => $format->money((string) $billed->minus($received)->plus($carried), $company),
