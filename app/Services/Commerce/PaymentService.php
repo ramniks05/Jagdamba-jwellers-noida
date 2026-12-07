@@ -125,6 +125,7 @@ class PaymentService
                 ]);
             }
 
+            $receivedAt = PaymentDate::resolve($attributes['paid_on'] ?? null, $locked->sold_at);
             $receipt = $this->numbers->issue($this->numbers->for(DocumentType::Receipt, $locked->branch));
             $payment = Payment::query()->create([
                 'company_id' => $locked->company_id,
@@ -137,7 +138,7 @@ class PaymentService
                 'amount' => (string) $amount,
                 'reference' => trim((string) ($attributes['reference'] ?? '')) ?: null,
                 'narration' => 'Received against '.$locked->number,
-                'received_at' => now(),
+                'received_at' => $receivedAt,
                 'user_id' => $userId,
             ]);
 
@@ -150,6 +151,7 @@ class PaymentService
                 'Receipt '.$payment->number,
                 $payment,
                 $userId,
+                $receivedAt,
             );
 
             $locked->paid_amount = (string) BigDecimal::of((string) $locked->paid_amount)->plus($amount)->toScale(2, RoundingMode::HalfUp);

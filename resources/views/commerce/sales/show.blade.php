@@ -52,7 +52,7 @@
                         </div>
                         <div class="text-secondary small">Total {{ $money((string) $sale->total) }} · Paid {{ $money((string) $sale->paid_amount) }}</div>
                     </div>
-                    <div class="due-pay-row">
+                    <div class="due-pay-row repair-deliver-row">
                         <div>
                             <label class="form-label" for="due-method">Paid by</label>
                             <select class="form-select" id="due-method" name="method" required>
@@ -69,12 +69,19 @@
                             @enderror
                         </div>
                         <div>
+                            <label class="form-label" for="due-paid-on">Paid on</label>
+                            <input class="form-control @error('paid_on') is-invalid @enderror" id="due-paid-on" name="paid_on" type="date" value="{{ old('paid_on', now()->toDateString()) }}" min="{{ $sale->sold_at?->timezone(config('app.timezone'))->toDateString() }}" max="{{ now()->toDateString() }}" required>
+                            @error('paid_on')
+                                <div class="invalid-feedback">{{ $message }}</div>
+                            @enderror
+                        </div>
+                        <div>
                             <label class="form-label" for="due-reference">Reference</label>
                             <input class="form-control" id="due-reference" name="reference" value="{{ old('reference') }}" placeholder="UPI ref, cheque no.">
                         </div>
                         <button class="btn btn-primary" type="submit"><i class="bi bi-cash-coin"></i> Receive payment</button>
                     </div>
-                    <div class="form-text">Change the amount if the customer pays only part of the due.</div>
+                    <div class="form-text">Change the amount if the customer pays only part of the due. Paid on is the day the money was received — not today if you are catching up.</div>
                 </div>
             </form>
         @endcan

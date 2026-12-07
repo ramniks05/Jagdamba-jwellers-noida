@@ -32,12 +32,14 @@ class InvoiceDuePaymentTest extends TestCase
         $this->actingAs($owner)->get(route('sales.show', $sale))
             ->assertOk()
             ->assertSee('Balance due on '.$sale->number)
-            ->assertSee('Receive payment');
+            ->assertSee('Receive payment')
+            ->assertSee('name="paid_on"', false);
 
         $this->actingAs($owner)->post(route('sales.payments.store', $sale), [
             'method' => 'upi',
             'amount' => $part,
             'reference' => 'UPI123',
+            'paid_on' => now()->toDateString(),
         ])->assertRedirect(route('sales.show', $sale))->assertSessionHasNoErrors();
 
         app(CompanyContext::class)->set($owner->company);
@@ -51,11 +53,13 @@ class InvoiceDuePaymentTest extends TestCase
         $this->actingAs($owner)->post(route('sales.payments.store', $sale), [
             'method' => 'cash',
             'amount' => '1000.01',
+            'paid_on' => now()->toDateString(),
         ])->assertSessionHasErrors('amount');
 
         $this->actingAs($owner)->post(route('sales.payments.store', $sale), [
             'method' => 'cash',
             'amount' => '1000',
+            'paid_on' => now()->toDateString(),
         ])->assertSessionHasNoErrors();
 
         app(CompanyContext::class)->set($owner->company);
@@ -66,6 +70,48 @@ class InvoiceDuePaymentTest extends TestCase
         $this->actingAs($owner)->get(route('sales.index', ['status' => 'due']))
             ->assertOk()
             ->assertDontSee($sale->number);
+    }
+
+    public function test_a_due_payment_can_use_the_day_the_money_was_received(): void
+    {
+        [$owner, $sale] = $this->partPaidSale();
+        app(CompanyContext::class)->set($owner->company);
+        // Bill three days ago, so a receipt dated yesterday is a real catch-up payment.
+        $sale->forceFill(['sold_at' => now()->subDays(3)])->save();
+        $paidOn = now()->subDay()->toDateString();
+
+        $this->actingAs($owner)->post(route('sales.payments.store', $sale), [
+            'method' => 'cash',
+            'amount' => $sale->balanceDue(),
+            'paid_on' => now()->addDay()->toDateString(),
+        ])->assertSessionHasErrors('paid_on');
+
+        $this->actingAs($owner)->post(route('sales.payments.store', $sale), [
+            'method' => 'cash',
+            'amount' => $sale->balanceDue(),
+            'paid_on' => $sale->sold_at->timezone(config('app.timezone'))->subDay()->toDateString(),
+        ])->assertSessionHasErrors('paid_on');
+
+        $this->actingAs($owner)->post(route('sales.payments.store', $sale), [
+            'method' => 'upi',
+            'amount' => '500',
+            'reference' => 'BACKDATED',
+            'paid_on' => $paidOn,
+        ])->assertRedirect(route('sales.show', $sale))->assertSessionHasNoErrors();
+
+        app(CompanyContext::class)->set($owner->company);
+        $payment = Payment::query()->where('sale_id', $sale->id)->where('reference', 'BACKDATED')->firstOrFail();
+        $this->assertSame($paidOn, $payment->received_at->timezone(config('app.timezone'))->toDateString());
+        $this->assertSame(
+            $paidOn,
+            \App\Models\LedgerEntry::query()
+                ->where('reference_type', $payment->getMorphClass())
+                ->where('reference_id', $payment->id)
+                ->firstOrFail()
+                ->occurred_at
+                ->timezone(config('app.timezone'))
+                ->toDateString(),
+        );
     }
 
     public function test_the_printed_bill_carries_a_qr_that_opens_the_bill_without_login(): void

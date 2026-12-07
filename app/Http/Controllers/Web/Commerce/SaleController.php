@@ -6,7 +6,7 @@ use App\Enums\ChargeAppliesTo;
 use App\Enums\ItemStatus;
 use App\Enums\PaymentMethod;
 use App\Http\Controllers\Controller;
-use App\Http\Requests\Commerce\ReceiptRequest;
+use App\Http\Requests\Commerce\SalePaymentRequest;
 use App\Http\Requests\Commerce\SaleCancelRequest;
 use App\Http\Requests\Commerce\SaleRequest;
 use App\Http\Requests\Commerce\SaleReturnRequest;
@@ -476,7 +476,7 @@ class SaleController extends Controller
         );
     }
 
-    public function payment(ReceiptRequest $request, Sale $sale, PaymentService $payments): RedirectResponse
+    public function payment(SalePaymentRequest $request, Sale $sale, PaymentService $payments): RedirectResponse
     {
         $this->authorize('view', $sale);
         $payment = $payments->receiveForSale($sale, $request->validated(), $request->user()?->id);
