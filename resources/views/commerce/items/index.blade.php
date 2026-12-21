@@ -11,6 +11,18 @@
             'damaged', 'lost' => 'is-cancelled',
             default => 'is-delivered',
         };
+        $short = fn (string $value) => match ($value) {
+            'available' => 'A',
+            'sold' => 'S',
+            'reserved' => 'R',
+            'repair' => 'RP',
+            'damaged' => 'D',
+            'lost' => 'L',
+            'transferred' => 'T',
+            'returned' => 'RT',
+            'sent_back' => 'SB',
+            default => '?',
+        };
         $filters = ['available' => 'In stock', 'reserved' => 'Reserved', 'repair' => 'At repair', 'sold' => 'Sold', '' => 'All'];
     @endphp
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
@@ -78,19 +90,36 @@
         </div>
     </form>
     @php($canPrint = auth()->user()->can('inventory.print'))
-    @if ($canPrint && $items->isNotEmpty())
+    @php($canRemove = auth()->user()->can('items.delete'))
+    @php($canPick = $canPrint || $canRemove)
+    @if ($canPick && $items->isNotEmpty())
         <div class="d-flex flex-wrap align-items-center gap-2 mb-2" id="tag-batch">
-            <button class="btn btn-sm btn-outline-secondary" type="button" id="tag-batch-print" disabled><i class="bi bi-upc-scan"></i> Print tags <span id="tag-batch-count">(0)</span></button>
-            <a class="btn btn-sm btn-link" href="{{ route('labels.settings.edit') }}">Tag settings</a>
-            <span class="small" id="tag-batch-result" role="status" aria-live="polite"></span>
+            @if ($canPrint)
+                <button class="btn btn-sm btn-outline-secondary" type="button" id="tag-batch-print" disabled><i class="bi bi-upc-scan"></i> Print tags <span id="tag-batch-count">(0)</span></button>
+            @endif
+            @if ($canRemove)
+                <form method="POST" action="{{ route('items.destroy-many') }}" id="remove-batch">
+                    @csrf
+                    <button class="btn btn-sm btn-outline-danger" type="submit" id="remove-batch-button" title="Only unused in-stock pieces are removed" disabled><i class="bi bi-trash"></i> Remove selected <span id="remove-batch-count">(0)</span></button>
+                </form>
+            @endif
+            @if ($canPrint)
+                <a class="btn btn-sm btn-link" href="{{ route('labels.settings.edit') }}">Tag settings</a>
+                <span class="small" id="tag-batch-result" role="status" aria-live="polite"></span>
+            @endif
         </div>
     @endif
+    <div class="small text-secondary mb-2 d-flex flex-wrap gap-3">
+        @foreach (['available' => 'In stock', 'sold' => 'Sold', 'reserved' => 'Reserved', 'repair' => 'At repair'] as $value => $label)
+            <span>{{ $label }} <span class="order-status piece-status {{ $pill($value) }}">{{ $short($value) }}</span></span>
+        @endforeach
+    </div>
     <div class="card">
         <div class="table-responsive">
             <table class="table mb-0">
                 <thead>
                     <tr>
-                        @if ($canPrint)
+                        @if ($canPick)
                             <th><input class="form-check-input item-pick" type="checkbox" id="tag-pick-all" aria-label="Pick every piece on this page"></th>
                         @endif
                         <th>Code</th>
@@ -98,24 +127,20 @@
                         <th>Metal</th>
                         <th class="num">Gross</th>
                         <th class="num">Net</th>
-                        <th>Kept at</th>
-                        <th>Status</th>
                         <th></th>
                     </tr>
                 </thead>
                 <tbody>
                     @forelse ($items as $item)
                         <tr>
-                            @if ($canPrint)
-                                <td><input class="form-check-input item-pick" type="checkbox" value="{{ $item->uuid }}" data-tag-pick aria-label="Pick {{ $item->item_code }}"></td>
+                            @if ($canPick)
+                                <td><input class="form-check-input item-pick" type="checkbox" value="{{ $item->uuid }}" data-tag-pick data-code="{{ $item->item_code }}" aria-label="Pick {{ $item->item_code }}"></td>
                             @endif
-                            <td class="text-nowrap"><a href="{{ route('items.show', $item) }}">{{ $item->item_code }}</a></td>
+                            <td class="text-nowrap"><a href="{{ route('items.show', $item) }}">{{ $item->item_code }}</a> <span class="order-status piece-status {{ $pill($item->status->value) }}" title="{{ $item->status->label() }}" aria-label="{{ $item->status->label() }}">{{ $short($item->status->value) }}</span></td>
                             <td>{{ $item->name }}@if ($item->category)<div class="small text-secondary">{{ $item->category->name }}</div>@endif</td>
                             <td class="text-nowrap">{{ $item->metalType?->name }} {{ $item->purity?->name }}</td>
                             <td class="num">{{ $weight((string) $item->gross_weight) }}</td>
                             <td class="num">{{ $weight((string) $item->net_weight) }}</td>
-                            <td class="text-nowrap">{{ $item->location?->label() }}</td>
-                            <td><span class="order-status {{ $pill($item->status->value) }}">{{ $item->status->label() }}</span></td>
                             <td class="text-end text-nowrap">
                                 @if ($canPrint)
                                     <button class="btn btn-sm btn-link p-0 me-2" type="button" data-tag-print="{{ route('items.label.zpl', $item) }}" data-tag-code="{{ $item->item_code }}" title="Print tag for {{ $item->item_code }}" aria-label="Print tag for {{ $item->item_code }}"><i class="bi bi-printer"></i></button>
@@ -124,7 +149,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="{{ $canPrint ? 9 : 8 }}">{{ $search !== '' ? 'Nothing found.' : 'No pieces here yet.' }}</td></tr>
+                        <tr><td colspan="{{ $canPick ? 7 : 6 }}">{{ $search !== '' ? 'Nothing found.' : 'No pieces here yet.' }}</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -132,6 +157,57 @@
     </div>
     <div class="mt-3">{{ $items->links() }}</div>
 @endsection
+
+@if ($canRemove && $items->isNotEmpty())
+    @push('scripts')
+        <script>
+            (function () {
+                const picks = Array.from(document.querySelectorAll('[data-tag-pick]'));
+                const all = document.getElementById('tag-pick-all');
+                const form = document.getElementById('remove-batch');
+                const button = document.getElementById('remove-batch-button');
+                const count = document.getElementById('remove-batch-count');
+
+                const chosen = function () {
+                    return picks.filter(function (box) { return box.checked; });
+                };
+
+                const refresh = function () {
+                    const total = chosen().length;
+                    count.textContent = '(' + total + ')';
+                    button.disabled = total === 0;
+                    all.checked = total > 0 && total === picks.length;
+                };
+
+                picks.forEach(function (box) { box.addEventListener('change', refresh); });
+                all.addEventListener('change', function () {
+                    picks.forEach(function (box) { box.checked = all.checked; });
+                    refresh();
+                });
+
+                form.addEventListener('submit', function (event) {
+                    const boxes = chosen();
+                    const codes = boxes.map(function (box) { return box.dataset.code; });
+
+                    if (boxes.length === 0 || !window.confirm('Remove ' + boxes.length + ' piece' + (boxes.length === 1 ? '' : 's') + ' (' + codes.join(', ') + ')? This cannot be undone.')) {
+                        event.preventDefault();
+                        return;
+                    }
+
+                    form.querySelectorAll('input[name="items[]"]').forEach(function (input) { input.remove(); });
+                    boxes.forEach(function (box) {
+                        const input = document.createElement('input');
+                        input.type = 'hidden';
+                        input.name = 'items[]';
+                        input.value = box.value;
+                        form.appendChild(input);
+                    });
+                    button.disabled = true;
+                });
+            })();
+        </script>
+    @endpush
+@endif
 
 @if ($canPrint && $items->isNotEmpty())
     @push('scripts')

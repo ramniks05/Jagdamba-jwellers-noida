@@ -28,6 +28,8 @@ use App\Support\CompanyContext;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -45,7 +47,7 @@ class ItemController extends Controller
 
         $items = Item::query()
             ->where('own_gold', false)
-            ->with(['metalType', 'purity', 'location.branch', 'category'])
+            ->with(['metalType', 'purity', 'category'])
             ->matching($search)
             ->when(ItemStatus::tryFrom($status), fn ($query, $parsed) => $query->where('status', $parsed))
             ->when($categoryUuid === 'none', fn ($query) => $query->whereNull('category_id'))
@@ -181,6 +183,37 @@ class ItemController extends Controller
         $items->delete($item);
 
         return redirect()->route('items.index')->with('status', 'Piece '.$code.' removed.');
+    }
+
+    public function destroyMany(Request $request, ItemService $items): RedirectResponse
+    {
+        $this->authorize('items.delete');
+        $chosen = $request->validate([
+            'items' => ['required', 'array', 'min:1', 'max:100'],
+            'items.*' => ['required', 'string', 'distinct'],
+        ])['items'];
+
+        $removed = [];
+        $skipped = [];
+
+        foreach (Item::query()->whereIn('uuid', $chosen)->orderBy('item_code')->get() as $item) {
+            $this->authorize('delete', $item);
+
+            try {
+                $items->delete($item);
+                $removed[] = $item->item_code;
+            } catch (ValidationException $exception) {
+                $skipped[] = $item->item_code.': '.collect($exception->errors())->flatten()->first();
+            }
+        }
+
+        $response = back();
+
+        if ($removed !== []) {
+            $response->with('status', count($removed).' '.Str::plural('piece', count($removed)).' removed: '.implode(', ', $removed).'.');
+        }
+
+        return $skipped === [] ? $response : $response->withErrors(['record' => $skipped]);
     }
 
     public function update(ItemRequest $request, Item $item, ItemService $items, CompanyContext $context): RedirectResponse

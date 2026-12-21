@@ -2912,6 +2912,14 @@ a {
     color: #a12a2a;
 }
 
+.order-status.piece-status {
+    display: inline-block;
+    letter-spacing: 0;
+    min-width: 1.6rem;
+    padding: 0.15rem 0.35rem;
+    text-align: center;
+}
+
 .order-due {
     background: #fbf8f2;
     border: 1px solid var(--line);
