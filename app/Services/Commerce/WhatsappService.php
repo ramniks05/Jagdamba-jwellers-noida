@@ -78,6 +78,19 @@ class WhatsappService
             return $message;
         }
 
+        // The CRM often delivers the template and then answers HTTP 500; treat it as sent but unconfirmed so staff do not resend.
+        if ($this->usesCrm() && $response->serverError()) {
+            Log::warning('WhatsApp CRM answered with a server error after a bill send', ['sale' => $sale->number, 'status' => $response->status()]);
+            $message->update([
+                'provider_id' => 'crm-unconfirmed-'.Str::lower(Str::random(12)),
+                'status' => 'sent',
+                'status_at' => now(),
+                'error' => WhatsappMessage::UNCONFIRMED,
+            ]);
+
+            return $message;
+        }
+
         $detail = $this->errorDetail($response);
         $code = $response->json('error.code');
         $message->update([

@@ -6,8 +6,8 @@ use App\Enums\ChargeAppliesTo;
 use App\Enums\ItemStatus;
 use App\Enums\PaymentMethod;
 use App\Http\Controllers\Controller;
-use App\Http\Requests\Commerce\SalePaymentRequest;
 use App\Http\Requests\Commerce\SaleCancelRequest;
+use App\Http\Requests\Commerce\SalePaymentRequest;
 use App\Http\Requests\Commerce\SaleRequest;
 use App\Http\Requests\Commerce\SaleReturnRequest;
 use App\Models\AdvanceOrder;
@@ -468,6 +468,13 @@ class SaleController extends Controller
             }
 
             return redirect()->route('sales.show', $sale)->withErrors(['whatsapp' => 'WhatsApp did not send the bill: '.$error]);
+        }
+
+        if ($message->isUnconfirmed()) {
+            return redirect()->route('sales.show', $sale)->with(
+                'status',
+                'Invoice sent to the customer\'s WhatsApp number +'.$message->recipient.'. The WhatsApp service did not confirm it, so ask the customer before sending again.'
+            );
         }
 
         return redirect()->route('sales.show', $sale)->with(

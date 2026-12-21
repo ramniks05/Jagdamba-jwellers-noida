@@ -15,6 +15,13 @@ class WhatsappMessage extends Model
 
     public const STATUS_RANK = ['failed' => 0, 'sent' => 1, 'delivered' => 2, 'read' => 3];
 
+    public const UNCONFIRMED = 'The WhatsApp service gave a server error after taking the bill, so delivery is not confirmed.';
+
+    public function isUnconfirmed(): bool
+    {
+        return $this->status === 'sent' && $this->error === self::UNCONFIRMED;
+    }
+
     protected function casts(): array
     {
         return [

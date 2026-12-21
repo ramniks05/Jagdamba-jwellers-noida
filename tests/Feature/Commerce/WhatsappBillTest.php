@@ -128,6 +128,32 @@ class WhatsappBillTest extends TestCase
         $this->assertSame('crm.MSG1', WhatsappMessage::query()->sole()->provider_id);
     }
 
+    public function test_a_crm_server_error_after_sending_is_shown_as_sent_but_unconfirmed(): void
+    {
+        config([
+            'services.whatsapp.provider' => 'crm',
+            'services.whatsapp.crm_url' => 'https://whatsapp.digitalcreatorss.com/api/vendor/contact/send-template-message',
+            'services.whatsapp.crm_token' => 'crm-token',
+        ]);
+        Http::fake(['whatsapp.digitalcreatorss.com/*' => Http::sequence()
+            ->push(['message' => 'Server Error'], 500)
+            ->push(['result' => 'failed', 'message' => 'Invalid Token'], 200)]);
+        [$owner, $sale] = $this->sale('9876500000');
+
+        $this->actingAs($owner)->post(route('sales.whatsapp.store', $sale), ['whatsapp_checked' => '1'])
+            ->assertRedirect(route('sales.show', $sale))
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('status', 'Invoice sent to the customer\'s WhatsApp number +919876500000. The WhatsApp service did not confirm it, so ask the customer before sending again.');
+
+        app(CompanyContext::class)->set($owner->company);
+        $message = WhatsappMessage::query()->sole();
+        $this->assertSame('sent', $message->status);
+        $this->assertTrue($message->isUnconfirmed());
+
+        $this->actingAs($owner)->post(route('sales.whatsapp.store', $sale), ['whatsapp_checked' => '1'])
+            ->assertSessionHasErrors(['whatsapp' => 'WhatsApp did not send the bill: Invalid Token']);
+    }
+
     public function test_send_requires_confirming_the_number_is_on_whatsapp(): void
     {
         Http::fake();
