@@ -51,7 +51,7 @@
         <div class="col-md-3"><div class="card stat-card h-100"><div class="card-body"><div class="stat-label"><i class="bi bi-hourglass-split"></i> Balance due</div><div class="stat-value">{{ $due }}</div></div></div></div>
     </div>
     <div class="card">
-        <div class="table-responsive">
+        <div class="table-responsive table-fit-screen">
             <table class="table mb-0">
                 <thead>
                     <tr>

@@ -435,6 +435,17 @@ a {
     font-weight: 700;
 }
 
+.table-fit-screen {
+    max-height: calc(100vh - 7rem);
+    overflow: auto;
+}
+
+.table-fit-screen thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+}
+
 .stock-boards {
     display: flex;
     flex-direction: column;
