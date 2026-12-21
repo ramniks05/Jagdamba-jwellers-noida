@@ -123,7 +123,7 @@ class ItemRequest extends FormRequest
             'notes' => ['nullable', 'string', 'max:1000'],
             'source' => ['nullable', Rule::in([ItemSource::Own->value, ItemSource::Purchased->value])],
             'image' => ['nullable', 'image', 'max:2048'],
-            'old_gold_uuid' => [Rule::prohibitedIf($item instanceof Item), 'nullable', 'uuid', Rule::exists('old_gold_exchanges', 'uuid')->where(fn ($query) => $query->where('company_id', $companyId))],
+            'from_old_gold' => [Rule::prohibitedIf($item instanceof Item), 'nullable', 'boolean'],
         ];
     }
 

@@ -15,6 +15,7 @@ use App\Models\Payment;
 use App\Models\Purity;
 use App\Services\Foundation\DocumentNumberService;
 use App\Support\CompanyContext;
+use App\Support\PaymentDate;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use Illuminate\Support\Facades\DB;
@@ -63,6 +64,7 @@ class OldGoldService
                 (string) $attributes['rate_per_gram'],
                 (string) ($attributes['deduction_amount'] ?? '0'),
             );
+            $exchangedAt = PaymentDate::resolve($attributes['exchanged_on'] ?? null);
             $number = $this->numbers->issue($this->numbers->for(DocumentType::OldGold, $branch));
             $exchange = OldGoldExchange::query()->create([
                 'company_id' => $company->id,
@@ -71,7 +73,7 @@ class OldGoldService
                 'metal_type_id' => $metal->id,
                 'purity_id' => $purity->id,
                 'number' => $number->number,
-                'exchanged_at' => now(),
+                'exchanged_at' => $exchangedAt,
                 'gross_weight' => $attributes['gross_weight'],
                 'stone_weight' => $attributes['stone_weight'] ?? '0',
                 'net_weight' => $valued['net_weight'],
@@ -94,6 +96,7 @@ class OldGoldService
                 'Old gold '.$exchange->number,
                 $exchange,
                 $userId,
+                $exchangedAt,
             );
 
             $refund = BigDecimal::of(trim((string) ($attributes['refund'] ?? '')) === '' ? '0' : (string) $attributes['refund'])->toScale(2, RoundingMode::HalfUp);
@@ -125,7 +128,7 @@ class OldGoldService
                     'amount' => (string) $refund,
                     'reference' => trim((string) ($attributes['reference'] ?? '')) ?: null,
                     'narration' => 'Old gold refund '.$exchange->number,
-                    'received_at' => now(),
+                    'received_at' => $exchangedAt,
                     'user_id' => $userId,
                 ]);
                 $this->ledger->post(
@@ -137,6 +140,7 @@ class OldGoldService
                     'Refund '.$payment->number,
                     $payment,
                     $userId,
+                    $exchangedAt,
                 );
             }
 

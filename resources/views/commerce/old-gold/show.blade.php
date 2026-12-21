@@ -15,11 +15,6 @@
             @can('create', App\Models\OldGoldExchange::class)
                 <a class="btn btn-outline-secondary" href="{{ route('old-gold.create') }}"><i class="bi bi-plus-lg"></i> New exchange</a>
             @endcan
-            @if ((float) $pieceGrossLeft > 0)
-                @can('create', App\Models\Item::class)
-                    <a class="btn btn-outline-secondary" href="{{ route('items.create', ['from_old_gold' => $exchange->uuid]) }}"><i class="bi bi-gem"></i> Make a stock piece</a>
-                @endcan
-            @endif
             <button class="btn btn-outline-primary" type="button" onclick="window.print()"><i class="bi bi-printer"></i> Print voucher</button>
             @if ((float) $kept > 0 && ! $exchange->customer?->is_system)
                 @can('create', App\Models\Sale::class)
@@ -52,7 +47,7 @@
             <p class="small text-secondary mb-0 mt-2">
                 <i class="bi bi-box-seam"></i>
                 @if ($exchange->pieceMovements->isEmpty())
-                    This old gold is in <a href="{{ route('old-gold.stock') }}">old gold stock</a>. If a piece is good to sell again, use “Make a stock piece”.
+                    This old gold is in <a href="{{ route('old-gold.stock') }}">old gold stock</a>. To sell a piece as it is, add it on Pieces → Add piece with “From old gold” ticked. To melt it, use “Melted / refined” on old gold stock.
                 @else
                     Made into stock:
                     @foreach ($exchange->pieceMovements as $movement)

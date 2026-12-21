@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Web\Commerce;
 
 use App\Enums\InventoryMovement;
-use App\Enums\ItemSource;
 use App\Enums\ItemStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Commerce\ItemRequest;
@@ -26,11 +25,8 @@ use App\Services\Commerce\PieceCategorySummary;
 use App\Services\Commerce\RateBook;
 use App\Services\Foundation\NumberFormatService;
 use App\Support\CompanyContext;
-use Brick\Math\BigDecimal;
-use Brick\Math\RoundingMode;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -71,7 +67,7 @@ class ItemController extends Controller
         ]);
     }
 
-    public function create(Request $request, ItemService $items): View
+    public function create(Request $request, ItemService $items, OldGoldStockService $oldGold): View
     {
         $this->authorize('create', Item::class);
         $item = new Item(['item_code' => $items->nextCode()]);
@@ -93,68 +89,43 @@ class ItemController extends Controller
             $item->setRelation('wastageMethod', ChargeMethod::query()->where('applies_to', 'wastage')->where('code', 'fixed')->where('is_active', true)->first());
         }
 
-        $fromOldGold = $request->filled('from_old_gold')
-            ? OldGoldExchange::query()->with(['metalType', 'purity'])->withSum('pieceMovements', 'gross_weight')->where('uuid', $request->query('from_old_gold'))->first()
-            : null;
-
-        if ($fromOldGold) {
-            $left = BigDecimal::of((string) $fromOldGold->gross_weight)->minus((string) ($fromOldGold->piece_movements_sum_gross_weight ?? '0'))->toScale(3, RoundingMode::HalfUp);
-            $share = $fromOldGold->gross_weight > 0 ? $left->dividedBy((string) $fromOldGold->gross_weight, 10, RoundingMode::HalfUp) : BigDecimal::zero();
-            $item->fill([
-                'name' => 'Old '.$fromOldGold->purity?->name.' '.$fromOldGold->metalType?->name,
-                'gross_weight' => (string) $left,
-                'cost_price' => (string) $share->multipliedBy((string) $fromOldGold->exchange_value)->toScale(2, RoundingMode::HalfUp),
-                'notes' => 'From old gold '.$fromOldGold->number,
-            ]);
-            $item->setRelation('metalType', $fromOldGold->metalType);
-            $item->setRelation('purity', $fromOldGold->purity);
-        }
+        $ownJewellery = $request->boolean('own');
 
         return view('commerce.items.form', $this->formData($item) + [
-            'fromOldGold' => $fromOldGold,
             'like' => $like,
-            'ownJewellery' => $request->boolean('own') && ! $fromOldGold,
+            'ownJewellery' => $ownJewellery,
+            'oldGoldFree' => $ownJewellery ? collect() : $oldGold->balances()->filter(fn (array $row) => (float) $row['free'] > 0)->values(),
         ]);
     }
 
-    public function store(ItemRequest $request, ItemService $items, OldGoldStockService $oldGold, CompanyContext $context): RedirectResponse
+    public function store(ItemRequest $request, ItemService $items, CompanyContext $context): RedirectResponse
     {
         $attributes = $request->validated();
-        $exchange = filled($attributes['old_gold_uuid'] ?? null)
-            ? OldGoldExchange::query()->where('uuid', $attributes['old_gold_uuid'])->firstOrFail()
-            : null;
+        $own = $request->boolean('own');
+        $fromOldGold = ! $own && $request->boolean('from_old_gold');
 
-        if ($exchange) {
+        if ($fromOldGold) {
             $this->authorize('create', OldGoldExchange::class);
-            $attributes['source'] = ItemSource::OldGold->value;
         }
 
+        $attributes['from_old_gold'] = $fromOldGold;
         $attributes['image_path'] = $request->hasFile('image')
             ? $request->file('image')->store('items/'.$context->company()->uuid, 'public')
             : null;
 
-        $own = $request->boolean('own') && ! $exchange;
         if ($own) {
             $attributes['own_gold'] = true;
         }
 
-        $item = DB::transaction(function () use ($items, $oldGold, $context, $attributes, $exchange, $request) {
-            $item = $items->create($context->company(), $attributes, $request->user()?->id, InventoryMovement::Opening, $exchange);
+        $item = $items->create($context->company(), $attributes, $request->user()?->id, InventoryMovement::Opening);
 
-            if ($exchange) {
-                $oldGold->makePiece($exchange, $item, $request->user()?->id);
-            }
-
-            return $item;
-        });
-
-        $status = $exchange
-            ? 'Piece '.$item->item_code.' saved and added to stock from old gold '.$exchange->number.'.'
+        $status = $fromOldGold
+            ? 'Piece '.$item->item_code.' saved from old gold. Its old gold stays in old gold stock, tagged as this piece, until the piece is sold.'
             : ($own
                 ? 'Own jewellery '.$item->item_code.' saved. It stays off the stock page.'
                 : 'Piece '.$item->item_code.' saved and added to stock.');
 
-        if ($request->input('next') === 'another' && ! $exchange) {
+        if ($request->input('next') === 'another') {
             return redirect()->route('items.create', array_filter([
                 'like' => $item->uuid,
                 'own' => $own ? 1 : null,

@@ -11,11 +11,13 @@ use App\Models\Customer;
 use App\Models\GirviPledge;
 use App\Models\GoldScheme;
 use App\Models\Item;
-use App\Models\MetalType;
+use App\Models\LedgerEntry;
 use App\Models\MetalStockMovement;
+use App\Models\MetalType;
 use App\Models\OldGoldExchange;
 use App\Models\OldGoldMovement;
 use App\Models\Payment;
+use App\Models\Purchase;
 use App\Models\Purity;
 use App\Models\RepairOrder;
 use App\Models\Sale;
@@ -24,9 +26,13 @@ use App\Models\StockLocation;
 use App\Models\Supplier;
 use App\Models\User;
 use App\Services\Commerce\LedgerService;
+use App\Services\Commerce\MetalStockService;
 use App\Services\Commerce\OldGoldStockService;
 use App\Support\CompanyContext;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class WorkshopTest extends TestCase
@@ -243,7 +249,7 @@ class WorkshopTest extends TestCase
         $this->actingAs($owner)->get(route('old-gold.index', ['search' => 'Meera']))->assertOk()->assertSee($exchange->number);
     }
 
-    public function test_old_gold_goes_into_old_gold_stock_and_can_become_a_piece_or_be_sent_out(): void
+    public function test_old_gold_pieces_are_tagged_and_leave_old_gold_only_when_sold(): void
     {
         [$owner, $gold, $purity] = $this->counter();
         $customer = $this->customer($owner);
@@ -263,28 +269,50 @@ class WorkshopTest extends TestCase
         $stock = app(OldGoldStockService::class);
         $this->assertSame('20.000', $stock->balances()->first()['gross']);
         $this->assertSame('120000.00', $stock->balances()->first()['value']);
+        $grams = fn () => app(MetalStockService::class)->balances()->firstWhere('purity_uuid', $purity->uuid);
+        $before = $grams();
+        $this->assertSame('20.000', $before['old_gold'], 'Exchanged gold shows on Stock and purchase as old gold.');
+        $this->assertSame(
+            number_format((float) $before['opening'] + (float) $before['purchased'] + 20 - (float) $before['sold'], 3, '.', ''),
+            $before['balance'],
+            'In hand counts the old gold too.',
+        );
+        $this->actingAs($owner)->get(route('reports.stock'))
+            ->assertOk()
+            ->assertSee('Old gold')
+            ->assertSee('(cash purchase)', false);
+        $this->actingAs($owner)->get(route('reports.stock', ['supplier' => Str::uuid()->toString()]))
+            ->assertOk();
 
-        $this->actingAs($owner)->get(route('items.create', ['from_old_gold' => $exchange->uuid]))
-            ->assertOk()->assertSee('Making a stock piece from old gold')->assertSee($exchange->uuid);
-        $this->actingAs($owner)->post(route('items.store'), [
+        $this->actingAs($owner)->get(route('old-gold.show', $exchange))->assertOk()->assertDontSee('Make a stock piece');
+        $this->actingAs($owner)->get(route('items.create'))->assertOk()->assertSee('From old gold')->assertSee('20.000 g', false);
+        $piece = fn (string $code, string $gross) => [
             'name' => 'Old bangle',
-            'item_code' => 'OLD-1',
-            'old_gold_uuid' => $exchange->uuid,
+            'item_code' => $code,
+            'from_old_gold' => '1',
             'metal_uuid' => $gold->uuid,
             'purity_uuid' => $purity->uuid,
             'location_uuid' => $location->uuid,
-            'gross_weight' => '8',
+            'gross_weight' => $gross,
             'cost_price' => '48000',
             'selling_price' => '60000',
-        ])->assertRedirect()->assertSessionHasNoErrors();
+        ];
+        $this->actingAs($owner)->post(route('items.store'), $piece('OLD-0', '21'))->assertSessionHasErrors('gross_weight');
+        $this->actingAs($owner)->post(route('items.store'), $piece('OLD-1', '8'))->assertRedirect()->assertSessionHasNoErrors();
 
         $this->seeShop($owner);
         $item = Item::query()->where('item_code', 'OLD-1')->firstOrFail();
         $this->assertSame(ItemStatus::Available, $item->status);
         $this->assertSame(ItemSource::OldGold, $item->source);
-        $this->assertSame('12.000', $stock->balances()->first()['gross']);
-        $this->assertSame('72000.00', $stock->balances()->first()['value']);
-        $this->actingAs($owner)->get(route('old-gold.show', $exchange))->assertOk()->assertSee('OLD-1');
+        $row = $stock->balances()->first();
+        $this->assertSame('20.000', $row['gross'], 'Tagging a piece does not take it out of old gold yet.');
+        $this->assertSame('8.000', $row['tagged']);
+        $this->assertSame('12.000', $row['free']);
+        $this->assertSame('20.000', $grams()['old_gold']);
+        $this->actingAs($owner)->get(route('old-gold.stock'))->assertOk()->assertSee('Tagged as pieces')->assertSee('Melted / refined')->assertSee('OLD-1')->assertSee('id="tagged-pieces"', false);
+        $this->actingAs($owner)->post(route('items.store'), $piece('OLD-2', '12.5'))->assertSessionHasErrors('gross_weight');
+        $this->actingAs($owner)->put(route('items.update', $item), Arr::except($piece('OLD-1', '20.5'), 'from_old_gold') + ['stone_weight' => '0', 'other_weight' => '0', 'making_value' => '0', 'wastage_value' => '0', 'stone_value' => '0', 'mrp' => '0', 'sku' => 'OLD-1'])
+            ->assertSessionHasErrors('gross_weight');
 
         $this->actingAs($owner)->post(route('old-gold.stock.send'), [
             'purity_uuid' => $purity->uuid,
@@ -293,13 +321,49 @@ class WorkshopTest extends TestCase
             'fine_weight' => '13',
         ])->assertSessionHasErrors('gross_weight');
 
-        $this->actingAs($owner)->post(route('sales.store'), [
-            'customer_uuid' => $customer->uuid,
-            'item_ids' => [$item->uuid],
-            'use_credit' => '60000',
+        $sell = function () use ($owner, $customer, $item) {
+            $this->actingAs($owner)->post(route('sales.store'), [
+                'customer_uuid' => $customer->uuid,
+                'item_ids' => [$item->uuid],
+                'use_credit' => '60000',
+            ])->assertRedirect()->assertSessionHasNoErrors();
+            $this->seeShop($owner);
+
+            return SaleLine::query()->where('item_id', $item->id)->latest('id')->firstOrFail();
+        };
+        $line = $sell();
+        $this->assertSame(0, MetalStockMovement::query()->count(), 'A piece tagged from old gold never touches normal metal stock.');
+        $row = $stock->balances()->first();
+        $this->assertSame('12.000', $row['gross'], 'Selling the tagged piece takes its weight out of old gold.');
+        $this->assertSame('72000.00', $row['value']);
+        $this->assertSame('0.000', $row['tagged']);
+        $this->assertSame('12.000', $grams()['old_gold']);
+        $sold = OldGoldMovement::query()->where('kind', 'sold')->firstOrFail();
+        $this->assertSame($line->id, (int) $sold->sale_line_id);
+        $this->assertSame('48000.00', (string) $sold->value);
+
+        $this->actingAs($owner)->post(route('sales.returns.store', $line->sale), [
+            'lines' => [$line->uuid],
+            'refund' => '0',
         ])->assertRedirect()->assertSessionHasNoErrors();
         $this->seeShop($owner);
-        $this->assertSame(0, MetalStockMovement::query()->where('kind', 'sale')->count());
+        $this->assertSame(0, MetalStockMovement::query()->count(), 'A return does not put the piece into normal metal stock.');
+        $row = $stock->balances()->first();
+        $this->assertSame('20.000', $row['gross'], 'A return puts the weight back in old gold, tagged again.');
+        $this->assertSame('8.000', $row['tagged']);
+        $this->assertSame('120000.00', $row['value']);
+
+        $line = $sell();
+        $this->assertSame('12.000', $stock->balances()->first()['gross']);
+        $this->actingAs($owner)->delete(route('sales.destroy', $line->sale), ['reason' => 'Billed to the wrong customer.'])
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->seeShop($owner);
+        $this->assertSame('20.000', $stock->balances()->first()['gross'], 'Cancelling the bill puts the weight back.');
+        $this->assertSame('8.000', $stock->balances()->first()['tagged']);
+
+        $sell();
+        $this->assertSame('12.000', $stock->balances()->first()['gross']);
+        $this->assertSame(0, MetalStockMovement::query()->count());
 
         $this->actingAs($owner)->post(route('old-gold.stock.send'), [
             'purity_uuid' => $purity->uuid,
@@ -312,6 +376,9 @@ class WorkshopTest extends TestCase
 
         $this->seeShop($owner);
         $this->assertTrue($stock->balances()->isEmpty());
+        $after = $grams();
+        $this->assertSame('0.000', $after['old_gold'] ?? '0.000', 'Old gold sent out leaves Stock and purchase.');
+        $this->assertSame(number_format((float) $before['balance'] - 20, 3, '.', ''), $after['balance'] ?? '0.000');
         $movement = OldGoldMovement::query()->where('kind', 'dealer')->firstOrFail();
         $this->assertSame('72000.00', (string) $movement->value);
         $this->assertSame('70000.00', (string) $movement->amount_received);
@@ -323,6 +390,170 @@ class WorkshopTest extends TestCase
             ->assertSee('Net sell today', false)
             ->assertSee('Old gold recovered', false)
             ->assertSee('70,000', false);
+    }
+
+    public function test_melting_old_gold_brings_the_refined_metal_into_old_gold_stock(): void
+    {
+        [$owner, $gold, $purity] = $this->counter();
+        $customer = $this->customer($owner);
+        $fine = Purity::query()->where('code', '24K')->firstOrFail();
+
+        $this->actingAs($owner)->post(route('old-gold.store'), [
+            'customer_uuid' => $customer->uuid,
+            'metal_uuid' => $gold->uuid,
+            'purity_uuid' => $purity->uuid,
+            'gross_weight' => '20',
+            'rate_per_gram' => '6000',
+            'refund' => '0',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->seeShop($owner);
+
+        $melt = [
+            'form' => 'melt',
+            'purity_uuid' => $purity->uuid,
+            'gross_weight' => '10',
+            'fine_weight' => '10',
+            'received_purity_uuid' => $fine->uuid,
+            'received_weight' => '9',
+            'party' => 'Shree Refinery',
+            'charges' => '500',
+            'method' => 'cash',
+        ];
+        $this->actingAs($owner)->post(route('old-gold.stock.melt'), ['gross_weight' => '21'] + $melt)->assertSessionHasErrors('gross_weight');
+        $this->actingAs($owner)->post(route('old-gold.stock.melt'), $melt)
+            ->assertRedirect(route('old-gold.stock'))
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('status', fn (string $status) => str_contains($status, 'Melting loss 0.169 g pure'));
+
+        $this->seeShop($owner);
+        $balances = app(OldGoldStockService::class)->balances()->keyBy(fn (array $row) => $row['purity']->code);
+        $this->assertSame('10.000', $balances['22K']['gross']);
+        $this->assertSame('60000.00', $balances['22K']['value']);
+        $this->assertSame('9.000', $balances['24K']['gross']);
+        $this->assertSame('9.000', $balances['24K']['fine']);
+        $this->assertSame('60500.00', $balances['24K']['value'], 'The refined metal carries the old gold cost plus charges.');
+        $refined = OldGoldMovement::query()->where('kind', 'refined')->firstOrFail();
+        $this->assertSame('500.00', (string) Payment::query()->where('old_gold_movement_id', $refined->id)->where('direction', 'out')->value('amount'));
+        $this->assertSame('9.000', app(MetalStockService::class)->balances()->firstWhere('purity_uuid', $fine->uuid)['old_gold'], 'Refined metal shows under old gold on Stock and purchase.');
+        $this->actingAs($owner)->get(route('old-gold.stock'))->assertOk()->assertSee('Metal back from melting')->assertSee('Shree Refinery');
+    }
+
+    public function test_old_gold_can_be_entered_on_an_earlier_date(): void
+    {
+        [$owner, $gold, $purity] = $this->counter();
+        $customer = $this->customer($owner);
+        $exchange = [
+            'customer_uuid' => $customer->uuid,
+            'metal_uuid' => $gold->uuid,
+            'purity_uuid' => $purity->uuid,
+            'gross_weight' => '10',
+            'rate_per_gram' => '6000',
+            'refund' => '20000',
+            'method' => 'cash',
+        ];
+        $earlier = now(config('app.timezone'))->subDays(5)->toDateString();
+
+        $this->actingAs($owner)->post(route('old-gold.store'), $exchange + ['exchanged_on' => now()->addDays(2)->toDateString()])
+            ->assertSessionHasErrors('exchanged_on');
+        $this->actingAs($owner)->post(route('old-gold.store'), $exchange + ['exchanged_on' => $earlier])
+            ->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->seeShop($owner);
+        $saved = OldGoldExchange::query()->firstOrFail();
+        $day = fn ($at) => $at->timezone(config('app.timezone'))->toDateString();
+        $this->assertSame($earlier, $day($saved->exchanged_at));
+        $this->assertSame($earlier, $day(OldGoldMovement::query()->where('kind', 'exchange')->firstOrFail()->moved_at));
+        $this->assertSame($earlier, $day($saved->payments()->firstOrFail()->received_at));
+        $this->assertSame(
+            [$earlier, $earlier],
+            LedgerEntry::query()->where('party_id', $customer->id)->orderBy('id')->get()->map(fn ($entry) => $day($entry->occurred_at))->all(),
+            'The customer account shows the exchange and refund on the purchase date.',
+        );
+
+        $melted = now(config('app.timezone'))->subDays(2)->toDateString();
+        $this->actingAs($owner)->post(route('old-gold.stock.melt'), [
+            'purity_uuid' => $purity->uuid,
+            'gross_weight' => '5',
+            'fine_weight' => '5',
+            'received_purity_uuid' => $purity->uuid,
+            'received_weight' => '4.9',
+            'charges' => '100',
+            'moved_on' => $melted,
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->seeShop($owner);
+        $this->assertSame($melted, $day(OldGoldMovement::query()->where('kind', 'melted')->firstOrFail()->moved_at));
+        $this->assertSame($melted, $day(OldGoldMovement::query()->where('kind', 'refined')->firstOrFail()->moved_at));
+        $this->assertSame($melted, $day(Payment::query()->where('narration', 'Melting charges')->firstOrFail()->received_at));
+
+        $this->actingAs($owner)->post(route('old-gold.stock.send'), [
+            'purity_uuid' => $purity->uuid,
+            'kind' => 'dealer',
+            'gross_weight' => '1',
+            'fine_weight' => '1',
+            'moved_on' => now()->addDay()->toDateString(),
+        ])->assertSessionHasErrors('moved_on');
+    }
+
+    public function test_a_piece_made_with_the_old_button_is_not_taken_from_old_gold_twice(): void
+    {
+        [$owner, $gold, $purity] = $this->counter();
+        $customer = $this->customer($owner);
+        $location = StockLocation::query()->where('code', 'MAIN')->firstOrFail();
+
+        $this->actingAs($owner)->post(route('old-gold.store'), [
+            'customer_uuid' => $customer->uuid,
+            'metal_uuid' => $gold->uuid,
+            'purity_uuid' => $purity->uuid,
+            'gross_weight' => '20',
+            'rate_per_gram' => '6000',
+            'refund' => '0',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->actingAs($owner)->post(route('items.store'), [
+            'name' => 'Old ring',
+            'item_code' => 'LEG-1',
+            'metal_uuid' => $gold->uuid,
+            'purity_uuid' => $purity->uuid,
+            'location_uuid' => $location->uuid,
+            'gross_weight' => '5',
+            'selling_price' => '40000',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->seeShop($owner);
+        $exchange = OldGoldExchange::query()->firstOrFail();
+        $item = Item::query()->where('item_code', 'LEG-1')->firstOrFail();
+        $item->forceFill(['source' => ItemSource::OldGold->value])->save();
+        OldGoldMovement::query()->create([
+            'company_id' => $item->company_id,
+            'metal_type_id' => $gold->id,
+            'purity_id' => $purity->id,
+            'direction' => 'out',
+            'kind' => 'piece',
+            'gross_weight' => '5',
+            'fine_weight' => '5',
+            'value' => '30000',
+            'old_gold_exchange_id' => $exchange->id,
+            'item_id' => $item->id,
+            'moved_at' => now(),
+        ]);
+        $stock = app(OldGoldStockService::class);
+        $this->assertSame('15.000', $stock->balances()->first()['gross']);
+        $this->assertSame('0.000', $stock->balances()->first()['tagged']);
+
+        $this->actingAs($owner)->post(route('sales.store'), [
+            'customer_uuid' => $customer->uuid,
+            'item_ids' => [$item->uuid],
+            'use_credit' => '40000',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->seeShop($owner);
+        $line = SaleLine::query()->where('item_id', $item->id)->firstOrFail();
+        $this->assertSame('15.000', $stock->balances()->first()['gross']);
+
+        $this->actingAs($owner)->post(route('sales.returns.store', $line->sale), [
+            'lines' => [$line->uuid],
+            'refund' => '0',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->seeShop($owner);
+        $this->assertSame('15.000', $stock->balances()->first()['gross']);
+        $this->assertSame(0, MetalStockMovement::query()->count(), 'Returning an old-gold piece never adds normal metal stock.');
     }
 
     public function test_a_repair_is_charged_when_it_is_delivered(): void
@@ -403,7 +634,7 @@ class WorkshopTest extends TestCase
         ])->assertSessionHasNoErrors()->assertRedirect();
 
         $this->seeShop($owner);
-        $payment = \App\Models\Payment::query()->where('supplier_id', $supplier->id)->latest('id')->firstOrFail();
+        $payment = Payment::query()->where('supplier_id', $supplier->id)->latest('id')->firstOrFail();
         $this->assertSame($paidOn, $payment->received_at->timezone(config('app.timezone'))->toDateString());
 
         $this->actingAs($owner)->post(route('suppliers.payments.store', $supplier), [
@@ -413,7 +644,7 @@ class WorkshopTest extends TestCase
         ])->assertSessionHasErrors('paid_on');
 
         $this->seeShop($owner);
-        $this->assertSame(1, \App\Models\Payment::query()->where('supplier_id', $supplier->id)->count());
+        $this->assertSame(1, Payment::query()->where('supplier_id', $supplier->id)->count());
     }
 
     public function test_the_supplier_passbook_lists_bills_and_payments_by_their_own_dates_with_a_running_balance(): void
@@ -435,9 +666,9 @@ class WorkshopTest extends TestCase
         ])->assertSessionHasNoErrors()->assertRedirect();
         $this->seeShop($owner);
 
-        $purchase = \App\Models\Purchase::query()->where('supplier_id', $supplier->id)->firstOrFail();
+        $purchase = Purchase::query()->where('supplier_id', $supplier->id)->firstOrFail();
         $owed = number_format((float) $purchase->total - 20000, 2, '.', '');
-        $dayOf = fn (string $day) => \Illuminate\Support\Carbon::parse($day)->format('d-m-Y');
+        $dayOf = fn (string $day) => Carbon::parse($day)->format('d-m-Y');
 
         $passbook = $this->actingAs($owner)->get(route('reports.suppliers', [
             'supplier' => $supplier->uuid,
@@ -520,7 +751,7 @@ class WorkshopTest extends TestCase
         $this->seeShop($owner);
         $first = $enrollment->installments()->orderBy('due_on')->firstOrFail();
         $this->assertSame($paidOn, $first->paid_at->timezone(config('app.timezone'))->toDateString());
-        $this->assertSame($paidOn, \App\Models\Payment::query()->findOrFail($first->payment_id)->received_at->timezone(config('app.timezone'))->toDateString());
+        $this->assertSame($paidOn, Payment::query()->findOrFail($first->payment_id)->received_at->timezone(config('app.timezone'))->toDateString());
 
         $this->actingAs($owner)->post(route('enrollments.installments.store', $enrollment), [
             'amount' => '5000',

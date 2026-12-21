@@ -47,6 +47,17 @@ class OldGoldRequest extends FormRequest
             'refund' => ['required', 'numeric', 'gte:0', Limits::MONEY],
             'method' => ['nullable', Rule::enum(PaymentMethod::class)],
             'reference' => ['nullable', 'string', 'max:80'],
+            'exchanged_on' => ['nullable', 'date', 'before_or_equal:today'],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'exchanged_on.before_or_equal' => 'The purchase date cannot be in the future.',
         ];
     }
 }

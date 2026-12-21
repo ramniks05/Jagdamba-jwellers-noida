@@ -561,7 +561,7 @@ a {
 .stock-board-figures {
     display: grid;
     gap: 0.45rem;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr));
 }
 
 .stock-board-figures > div {

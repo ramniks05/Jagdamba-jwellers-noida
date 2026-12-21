@@ -29,11 +29,7 @@
     <h1 class="page-title h3 mb-1">{{ $item->exists ? 'Edit '.$item->name : ($ownJewellery ? 'Add own jewellery' : 'Add piece') }}</h1>
     <p class="text-secondary mb-3">{{ $ownJewellery ? 'Same details as a piece. This jewellery stays off the stock page and is sold later by its item code.' : 'Weigh the piece and choose its making. The price on the right follows today’s rate, the same way the bill works it out.' }}</p>
 
-    @if ($fromOldGold ?? null)
-        <div class="alert alert-info">
-            <i class="bi bi-recycle"></i> Making a stock piece from old gold <a href="{{ route('old-gold.show', $fromOldGold) }}">{{ $fromOldGold->number }}</a>. The weight is taken out of old gold stock. Keep the same metal and purity, and give it an item code.
-        </div>
-    @elseif ($like ?? null)
+    @if ($like ?? null)
         <div class="alert alert-light border">
             <i class="bi bi-copy"></i> Metal, purity, category and making are copied from <a href="{{ route('items.show', $like) }}">{{ $like->item_code }}</a>. Weigh the next piece.
         </div>
@@ -49,12 +45,6 @@
             <input type="hidden" name="item_code" value="{{ old('item_code', $item->item_code) }}">
             <input type="hidden" name="sku" value="{{ old('sku', $item->sku) }}">
         @endif
-        @if ($fromOldGold ?? null)
-            <input type="hidden" name="old_gold_uuid" value="{{ $fromOldGold->uuid }}">
-        @elseif (old('old_gold_uuid'))
-            <input type="hidden" name="old_gold_uuid" value="{{ old('old_gold_uuid') }}">
-        @endif
-
         <div class="row g-3">
             <div class="col-lg-7">
                 <div class="card mb-3">
@@ -74,9 +64,6 @@
                                 @endif
                             </div>
                         </div>
-                        @if ($fromOldGold ?? null)
-                            <div class="form-text mt-2">This piece is made from old gold.</div>
-                        @endif
                         @if ($topCategories->isNotEmpty())
                             <div class="bill-products mt-2" id="category-chips">
                                 @foreach ($topCategories as $category)
@@ -143,6 +130,21 @@
                             </div>
                             <div class="form-text">Net = gross less stones and other weight (thread, lac, wax). Making and the metal price are on the net weight.</div>
                         </div>
+                        @if (! $item->exists && ($oldGoldFree ?? collect())->isNotEmpty())
+                            @can('create', \App\Models\OldGoldExchange::class)
+                                <div class="form-check mt-3">
+                                    <input class="form-check-input" type="checkbox" id="from_old_gold" name="from_old_gold" value="1" @checked(old('from_old_gold'))>
+                                    <label class="form-check-label" for="from_old_gold">From old gold</label>
+                                </div>
+                                <div class="form-text">
+                                    Tick when this piece came in an old gold exchange and you are selling it as it is. Use the same metal and purity. Its weight stays in old gold stock, tagged as this piece, and leaves when the piece is sold.
+                                    Free to tag:
+                                    @foreach ($oldGoldFree as $row)
+                                        <span class="text-nowrap">{{ $row['purity']->name }} {{ $row['metal']->name }} {{ $row['free'] }} g</span>@if (! $loop->last), @endif
+                                    @endforeach
+                                </div>
+                            @endcan
+                        @endif
                         <div class="row g-3 mt-0">
                             <div class="col-md-6">
                                 <label class="form-label" for="location_uuid">Kept at</label>
@@ -345,7 +347,7 @@
                     </div>
                 </div>
                 <button class="btn btn-primary w-100" type="submit"><i class="bi bi-check-lg"></i> {{ $item->exists ? 'Save changes' : ($ownJewellery ? 'Save own jewellery' : 'Save piece') }}</button>
-                @if (! $item->exists && ! ($fromOldGold ?? null))
+                @if (! $item->exists)
                     <button class="btn btn-outline-secondary w-100 mt-2" type="submit" name="next" value="another"><i class="bi bi-plus-lg"></i> Save and add another</button>
                 @endif
             </div>

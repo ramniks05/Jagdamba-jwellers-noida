@@ -10,6 +10,7 @@ use App\Models\Company;
 use App\Models\LedgerEntry;
 use App\Models\MetalStockMovement;
 use App\Models\MetalType;
+use App\Models\OldGoldMovement;
 use App\Models\Purity;
 use App\Models\Supplier;
 use App\Services\Foundation\SettingService;
@@ -338,7 +339,7 @@ class MetalStockService
     }
 
     /**
-     * @return Collection<int, array{metal: string, metal_uuid: string, purity: string, purity_uuid: string, opening: string, opening_uuid: ?string, purchased: string, sold: string, balance: string, short: bool}>
+     * @return Collection<int, array{metal: string, metal_uuid: string, purity: string, purity_uuid: string, opening: string, opening_uuid: ?string, purchased: string, old_gold: string, old_gold_gross: string, sold: string, balance: string, short: bool}>
      */
     public function balances(?Supplier $supplier = null): Collection
     {
@@ -351,14 +352,14 @@ class MetalStockService
 
         $rows = MetalStockMovement::query()
             ->select('metal_type_id', 'purity_id')
-            ->selectRaw("coalesce(sum(case when kind = ? then grams else 0 end), 0) as opening_grams", [MetalStockKind::Opening->value])
+            ->selectRaw('coalesce(sum(case when kind = ? then grams else 0 end), 0) as opening_grams', [MetalStockKind::Opening->value])
             ->selectRaw('coalesce(sum(case when kind = ? then grams else 0 end), 0) as purchased_grams', [$purchase])
             ->when($supplier, fn ($query) => $query->selectRaw(
                 'coalesce(sum(case when kind = ? and reference_type = ? and reference_id = ? then grams else 0 end), 0) as supplier_purchased_grams',
                 [$purchase, $supplier->getMorphClass(), $supplier->id],
             ))
-            ->selectRaw("coalesce(sum(case when kind = ? then grams else 0 end), 0) as sold_grams", [MetalStockKind::Sale->value])
-            ->selectRaw("coalesce(sum(case when kind = ? then grams else 0 end), 0) as returned_grams", [MetalStockKind::SaleReturn->value])
+            ->selectRaw('coalesce(sum(case when kind = ? then grams else 0 end), 0) as sold_grams', [MetalStockKind::Sale->value])
+            ->selectRaw('coalesce(sum(case when kind = ? then grams else 0 end), 0) as returned_grams', [MetalStockKind::SaleReturn->value])
             ->when($supplier, function ($query) use ($supplier, $purchase): void {
                 $query->whereExists(function ($bought) use ($supplier, $purchase): void {
                     $bought->selectRaw('1')
@@ -374,15 +375,42 @@ class MetalStockService
             ->groupBy('metal_type_id', 'purity_id')
             ->get();
 
+        // Old gold from exchanges is an unregistered cash purchase: it is in hand until it is sent out or made into a piece.
+        $oldGold = $supplier ? collect() : OldGoldMovement::query()
+            ->select('metal_type_id', 'purity_id')
+            ->selectRaw("coalesce(sum(case when direction = 'in' then fine_weight else -fine_weight end), 0) as fine")
+            ->selectRaw("coalesce(sum(case when direction = 'in' then gross_weight else -gross_weight end), 0) as gross")
+            ->groupBy('metal_type_id', 'purity_id')
+            ->get()
+            ->filter(fn ($row) => (float) $row->fine > 0 || (float) $row->gross > 0)
+            ->keyBy(fn ($row) => $row->metal_type_id.'-'.$row->purity_id);
+        $rows = $rows->keyBy(fn ($row) => $row->metal_type_id.'-'.$row->purity_id);
+
+        foreach ($oldGold as $key => $old) {
+            if (! $rows->has($key)) {
+                $rows->put($key, (object) [
+                    'metal_type_id' => $old->metal_type_id,
+                    'purity_id' => $old->purity_id,
+                    'opening_grams' => '0',
+                    'purchased_grams' => '0',
+                    'sold_grams' => '0',
+                    'returned_grams' => '0',
+                ]);
+            }
+        }
+
         $metals = MetalType::query()->whereIn('id', $rows->pluck('metal_type_id'))->get()->keyBy('id');
         $purities = Purity::query()->whereIn('id', $rows->pluck('purity_id'))->get()->keyBy('id');
 
-        return $rows->map(function ($row) use ($metals, $purities, $supplier, $openingByMetalPurity, $headOfficeBranchId) {
+        return $rows->values()->map(function ($row) use ($metals, $purities, $supplier, $openingByMetalPurity, $headOfficeBranchId, $oldGold) {
             $opening = BigDecimal::of((string) $row->opening_grams);
             $purchased = BigDecimal::of((string) $row->purchased_grams);
             $shown = $supplier ? BigDecimal::of((string) $row->supplier_purchased_grams) : $purchased;
             $sold = BigDecimal::of((string) $row->sold_grams)->minus((string) $row->returned_grams);
-            $balance = $opening->plus($purchased)->minus($sold);
+            $old = $oldGold->get($row->metal_type_id.'-'.$row->purity_id);
+            $oldFine = BigDecimal::of((string) ($old->fine ?? '0'));
+            $oldGross = BigDecimal::of((string) ($old->gross ?? '0'));
+            $balance = $opening->plus($purchased)->plus($oldFine)->minus($sold);
             $openingGroup = $openingByMetalPurity->get($row->metal_type_id.'-'.$row->purity_id, collect());
             $openingUuid = null;
 
@@ -401,6 +429,8 @@ class MetalStockService
                 'opening' => (string) $opening->toScale(3, RoundingMode::HalfUp),
                 'opening_uuid' => $openingUuid,
                 'purchased' => (string) $shown->toScale(3, RoundingMode::HalfUp),
+                'old_gold' => (string) $oldFine->toScale(3, RoundingMode::HalfUp),
+                'old_gold_gross' => (string) $oldGross->toScale(3, RoundingMode::HalfUp),
                 'sold' => (string) $sold->toScale(3, RoundingMode::HalfUp),
                 'balance' => (string) $balance->toScale(3, RoundingMode::HalfUp),
                 'short' => $balance->isNegative(),

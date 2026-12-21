@@ -206,6 +206,12 @@
                                 <span>Purchased</span>
                                 <strong>{{ $weight($gramTotal($rows, 'purchased')) }}</strong>
                             </div>
+                            @unless ($supplierName)
+                                <div>
+                                    <span>Old gold</span>
+                                    <strong>{{ $weight($gramTotal($rows, 'old_gold')) }}</strong>
+                                </div>
+                            @endunless
                             <div>
                                 <span>Sold</span>
                                 <strong>{{ $weight($gramTotal($rows, 'sold')) }}</strong>
@@ -223,6 +229,9 @@
                                     <th>Purity</th>
                                     <th class="num">Opening</th>
                                     <th class="num">Purchased</th>
+                                    @unless ($supplierName)
+                                        <th class="num">Old gold <span class="text-secondary fw-normal text-lowercase">(cash purchase)</span></th>
+                                    @endunless
                                     <th class="num">Sold</th>
                                     <th class="num">In hand</th>
                                 </tr>
@@ -238,6 +247,16 @@
                                             @endif
                                         </td>
                                         <td class="num">{{ $weight($row['purchased']) }}</td>
+                                        @unless ($supplierName)
+                                            <td class="num">
+                                                @if ((float) $row['old_gold'] > 0 || (float) $row['old_gold_gross'] > 0)
+                                                    <a href="{{ route('old-gold.stock') }}">{{ $weight($row['old_gold']) }}</a>
+                                                    <div class="small text-secondary">Gross {{ $weight($row['old_gold_gross']) }}</div>
+                                                @else
+                                                    {{ $weight($row['old_gold']) }}
+                                                @endif
+                                            </td>
+                                        @endunless
                                         <td class="num">{{ $weight($row['sold']) }}</td>
                                         <td class="num {{ $row['short'] ? 'text-danger' : '' }}"><strong>{{ $weight($row['balance']) }}</strong></td>
                                     </tr>
@@ -250,6 +269,8 @@
         </div>
         @if ($supplierName)
             <p class="text-secondary small">Purchased grams are from {{ $supplierName }}. Opening, sold and in hand are the shop totals for that purity.</p>
+        @else
+            <p class="text-secondary small">Purchased is metal bought from suppliers with a bill. Old gold is the unregistered cash purchase: gold taken from customers in exchange that is still with you, at its fine weight after melting loss, plus metal got back from melting it. It leaves when it is melted or sent out from the <a href="{{ route('old-gold.stock') }}">old gold stock</a> page, or when a piece tagged “From old gold” is sold. In hand counts both.</p>
         @endif
     @elseif ($filters['metal'] !== '' || $filters['purity'] !== '' || $filters['supplierUuid'] !== '')
         <p class="text-secondary">No grams for this filter.</p>

@@ -89,6 +89,10 @@
                             </div>
                             <label class="form-label mt-3" for="notes">What was received</label>
                             <input class="form-control" id="notes" name="notes" value="{{ old('notes') }}" maxlength="1000" placeholder="2 old bangles, 1 broken chain">
+                            <label class="form-label mt-3" for="exchanged_on">Purchase date</label>
+                            <input class="form-control @error('exchanged_on') is-invalid @enderror" id="exchanged_on" name="exchanged_on" type="date" value="{{ old('exchanged_on', now()->toDateString()) }}" max="{{ now()->toDateString() }}" required>
+                            @error('exchanged_on')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                            <div class="form-text">Change it to enter an old exchange on its real date. The voucher, customer account, payment and old gold stock use this date.</div>
                         </div>
                     </div>
                 </div>

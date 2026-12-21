@@ -17,6 +17,7 @@ use App\Models\Item;
 use App\Models\LedgerEntry;
 use App\Models\MetalRate;
 use App\Models\MetalStockMovement;
+use App\Models\OldGoldMovement;
 use App\Models\Payment;
 use App\Models\RetailProduct;
 use App\Models\Sale;
@@ -52,6 +53,7 @@ class SaleService
         private readonly MetalStockService $metalStock,
         private readonly TrayService $trays,
         private readonly RetailLinePricer $retailPricer,
+        private readonly OldGoldStockService $oldGold,
     ) {}
 
     /**
@@ -483,8 +485,10 @@ class SaleService
                     'stone_amount' => $line['priced']['stone_amount'],
                     'line_amount' => $line['priced']['line_amount'],
                 ]);
-                // Own gold and remade old-gold pieces never entered gram stock — only the old-gold pool.
-                if (! $piece->own_gold && $piece->source !== ItemSource::OldGold) {
+                // Own gold and pieces tagged from old gold never entered gram stock; tagged pieces leave the old-gold pool instead.
+                if ($piece->source === ItemSource::OldGold) {
+                    $this->oldGold->sellPiece($piece, $saleLine, $sale, $userId);
+                } elseif (! $piece->own_gold) {
                     $this->metalStock->sell(
                         (int) $sale->branch_id,
                         (int) $piece->metal_type_id,
@@ -772,6 +776,7 @@ class SaleService
                 ->where('reference_type', $line->getMorphClass())
                 ->where('reference_id', $line->id)
                 ->delete();
+            OldGoldMovement::query()->where('sale_line_id', $line->id)->delete();
 
             $item = $line->item;
 

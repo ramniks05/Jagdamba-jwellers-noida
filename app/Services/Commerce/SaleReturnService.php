@@ -4,6 +4,7 @@ namespace App\Services\Commerce;
 
 use App\Enums\DocumentType;
 use App\Enums\InventoryMovement;
+use App\Enums\ItemSource;
 use App\Enums\LedgerDirection;
 use App\Enums\PartyType;
 use App\Enums\PaymentMethod;
@@ -27,6 +28,7 @@ class SaleReturnService
         private readonly LedgerService $ledger,
         private readonly DocumentNumberService $numbers,
         private readonly MetalStockService $metalStock,
+        private readonly OldGoldStockService $oldGold,
     ) {}
 
     /**
@@ -75,7 +77,10 @@ class SaleReturnService
             ]);
 
             foreach ($lines as $line) {
-                if (! $line->item->own_gold) {
+                if ($line->item->source === ItemSource::OldGold && ! $line->item->own_gold) {
+                    $this->inventory->apply($line->item, InventoryMovement::SaleReturn, $document, null, $amounts[$line->id], 'Returned from sale', $userId);
+                    $this->oldGold->returnPiece($line, $document->number, $userId);
+                } elseif (! $line->item->own_gold) {
                     $this->inventory->apply($line->item, InventoryMovement::SaleReturn, $document, null, $amounts[$line->id], 'Returned from sale', $userId);
                     $this->metalStock->restore(
                         (int) $sale->branch_id,

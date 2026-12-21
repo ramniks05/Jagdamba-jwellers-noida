@@ -31,6 +31,7 @@ class ItemService
     public function __construct(
         private readonly CompanyContext $context,
         private readonly InventoryService $inventory,
+        private readonly OldGoldStockService $oldGold,
     ) {}
 
     public function nextCode(bool $lock = false): string
@@ -61,6 +62,14 @@ class ItemService
             $weights = $this->weights($attributes);
             $metalId = $this->requiredId(MetalType::class, $attributes['metal_uuid'] ?? null, 'metal_uuid');
             $purity = $this->purity($attributes['purity_uuid'] ?? null, $metalId);
+            $fromOldGold = $movement !== InventoryMovement::Purchase
+                && filter_var($attributes['from_old_gold'] ?? false, FILTER_VALIDATE_BOOLEAN)
+                && ! filter_var($attributes['own_gold'] ?? false, FILTER_VALIDATE_BOOLEAN);
+
+            if ($fromOldGold) {
+                $this->oldGold->ensureTaggable($metalId, (int) $purity->id, $weights['gross']);
+                $attributes['source'] = ItemSource::OldGold->value;
+            }
 
             $item = Item::query()->create([
                 'company_id' => $company->id,
@@ -193,6 +202,11 @@ class ItemService
                 $metalId = $this->requiredId(MetalType::class, $attributes['metal_uuid'] ?? null, 'metal_uuid');
                 $purity = $this->purity($attributes['purity_uuid'] ?? null, $metalId);
                 $location = $this->location($attributes['location_uuid'] ?? null);
+
+                if ($locked->source === ItemSource::OldGold && ! $locked->own_gold && ! $this->oldGold->madeBeforeTagging($locked)) {
+                    $this->oldGold->ensureTaggable($metalId, (int) $purity->id, $weights['gross'], (int) $locked->id);
+                }
+
                 $locked->fill([
                     'category_id' => $this->optionalId(Category::class, $attributes['category_uuid'] ?? null, 'category_uuid'),
                     'brand_id' => $this->optionalId(Brand::class, $attributes['brand_uuid'] ?? null, 'brand_uuid'),

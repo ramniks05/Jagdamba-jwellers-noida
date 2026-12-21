@@ -30,6 +30,17 @@ class OldGoldSendRequest extends FormRequest
             'party' => ['nullable', 'string', 'max:120'],
             'amount_received' => ['nullable', 'numeric', 'gte:0', Limits::MONEY],
             'notes' => ['nullable', 'string', 'max:1000'],
+            'moved_on' => ['nullable', 'date', 'before_or_equal:today'],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'moved_on.before_or_equal' => 'The date cannot be in the future.',
         ];
     }
 }
