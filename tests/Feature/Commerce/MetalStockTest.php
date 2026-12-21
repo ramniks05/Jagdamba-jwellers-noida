@@ -406,6 +406,145 @@ class MetalStockTest extends TestCase
         ])->assertNotFound();
     }
 
+    public function test_a_purchase_can_be_entered_later_with_its_own_date(): void
+    {
+        $owner = $this->shopUser();
+        $this->seeShop($owner);
+        $gold = MetalType::query()->where('code', 'GOLD')->firstOrFail();
+        $purity = Purity::query()->where('code', '18K')->firstOrFail();
+        $branch = StockLocation::query()->where('code', 'MAIN')->firstOrFail()->branch;
+        $supplier = $this->makeSupplier($owner, 'STK01', 'Stock Supplier');
+        $payload = [
+            'kind' => 'purchase',
+            'branch_uuid' => $branch->uuid,
+            'metal_uuid' => $gold->uuid,
+            'purity_uuid' => $purity->uuid,
+            'grams' => '2',
+            'rate_per_gram' => '6000',
+            'supplier_uuid' => $supplier->uuid,
+            'supplier_bill_number' => 'OLD-1',
+        ];
+        $day = fn ($date) => $date->timezone(config('app.timezone'))->toDateString();
+
+        $this->actingAs($owner)->get(route('reports.stock'))
+            ->assertOk()
+            ->assertSee('name="purchased_on"', false)
+            ->assertSee('value="'.now()->toDateString().'"', false);
+
+        $this->actingAs($owner)->post(route('reports.stock.store'), $payload + ['purchased_on' => now()->addDay()->toDateString()])
+            ->assertSessionHasErrors('purchased_on');
+        $this->seeShop($owner);
+        $this->assertSame(0, MetalStockMovement::query()->where('kind', MetalStockKind::Purchase)->count());
+
+        $this->actingAs($owner)->post(route('reports.stock.store'), $payload + ['purchased_on' => '2026-09-20'])
+            ->assertRedirect(route('reports.stock'))
+            ->assertSessionHasNoErrors();
+        $this->seeShop($owner);
+        $bought = MetalStockMovement::query()->where('kind', MetalStockKind::Purchase)->firstOrFail();
+        $entry = LedgerEntry::query()->where('reference_type', $bought->getMorphClass())->where('reference_id', $bought->id)->firstOrFail();
+        $this->assertSame('2026-09-20', $day($bought->occurred_at));
+        $this->assertSame('2026-09-20', $day($entry->occurred_at));
+
+        $this->actingAs($owner)->get(route('reports.stock', ['edit' => $bought->uuid]))
+            ->assertOk()
+            ->assertSee('value="2026-09-20"', false);
+
+        $this->actingAs($owner)->put(route('reports.stock.update', $bought), $payload + ['purchased_on' => '2026-09-25'])
+            ->assertRedirect(route('reports.stock'))
+            ->assertSessionHasNoErrors();
+        $this->seeShop($owner);
+        $this->assertSame('2026-09-25', $day($bought->refresh()->occurred_at));
+        $this->assertSame('2026-09-25', $day($entry->refresh()->occurred_at));
+    }
+
+    public function test_a_purchase_rounds_off_the_way_its_supplier_bills(): void
+    {
+        $owner = $this->shopUser();
+        $this->seeShop($owner);
+        $gold = MetalType::query()->where('code', 'GOLD')->firstOrFail();
+        $purity = Purity::query()->where('code', '18K')->firstOrFail();
+        $branch = StockLocation::query()->where('code', 'MAIN')->firstOrFail()->branch;
+        $rounds = $this->makeSupplier($owner, 'RND01', 'Rounding Supplier');
+        $exact = $this->makeSupplier($owner, 'EXA01', 'Exact Supplier');
+
+        foreach ([[$rounds, '1'], [$exact, '0']] as [$supplier, $flag]) {
+            $this->actingAs($owner)->put(route('suppliers.update', $supplier), [
+                'code' => $supplier->code,
+                'name' => $supplier->name,
+                'kyc_status' => 'pending',
+                'is_active' => '1',
+                'rounds_off' => $flag,
+            ])->assertSessionHasNoErrors();
+        }
+        $this->seeShop($owner);
+        $this->assertTrue($rounds->refresh()->rounds_off);
+        $this->assertFalse($exact->refresh()->rounds_off);
+
+        $this->actingAs($owner)->get(route('suppliers.edit', $rounds))
+            ->assertOk()
+            ->assertSee('Rounds off bills to the rupee');
+        $this->actingAs($owner)->get(route('reports.stock'))
+            ->assertOk()
+            ->assertSee('Round off total')
+            ->assertSee('value="'.$rounds->uuid.'" data-rounds="1"', false)
+            ->assertSee('value="'.$exact->uuid.'" data-rounds="0"', false);
+
+        // 1.235 g × ₹6,000 = ₹7,410.00, GST 3% ₹222.30, exact total ₹7,632.30.
+        $buy = fn (Supplier $supplier, string $bill, array $extra = []) => $this->actingAs($owner)->post(route('reports.stock.store'), [
+            'kind' => 'purchase',
+            'branch_uuid' => $branch->uuid,
+            'metal_uuid' => $gold->uuid,
+            'purity_uuid' => $purity->uuid,
+            'grams' => '1.235',
+            'rate_per_gram' => '6000',
+            'supplier_uuid' => $supplier->uuid,
+            'supplier_bill_number' => $bill,
+        ] + $extra)->assertSessionHasNoErrors();
+        $saved = function (string $bill) use ($owner): array {
+            $this->seeShop($owner);
+            $movement = MetalStockMovement::query()->where('supplier_bill_number', $bill)->firstOrFail();
+            $entry = LedgerEntry::query()->where('reference_type', $movement->getMorphClass())->where('reference_id', $movement->id)->firstOrFail();
+
+            return [(string) $movement->total_amount, (string) $movement->round_off, $movement->rounds_off, (string) $entry->amount];
+        };
+
+        $buy($rounds, 'R-1');
+        $this->assertSame(['7632.00', '-0.30', true, '7632.00'], $saved('R-1'));
+
+        $buy($exact, 'E-1');
+        $this->assertSame(['7632.30', '0.00', false, '7632.30'], $saved('E-1'));
+
+        $buy($rounds, 'R-2', ['rounds_off' => '0']);
+        $this->assertSame(['7632.30', '0.00', false, '7632.30'], $saved('R-2'), 'One bill can skip the supplier\'s rounding.');
+
+        $buy($exact, 'E-2', ['rounds_off' => '1']);
+        $this->assertSame(['7632.00', '-0.30', true, '7632.00'], $saved('E-2'));
+
+        $this->seeShop($owner);
+        $first = MetalStockMovement::query()->where('supplier_bill_number', 'R-1')->firstOrFail();
+        $correct = [
+            'kind' => 'purchase',
+            'branch_uuid' => $branch->uuid,
+            'metal_uuid' => $gold->uuid,
+            'purity_uuid' => $purity->uuid,
+            'grams' => '1.235',
+            'rate_per_gram' => '6000',
+            'supplier_uuid' => $rounds->uuid,
+            'supplier_bill_number' => 'R-1',
+        ];
+        $this->actingAs($owner)->get(route('reports.stock', ['edit' => $first->uuid]))
+            ->assertOk()
+            ->assertSee('id="stock-round-off" name="rounds_off" type="checkbox" value="1" data-touched="1" checked', false)
+            ->assertSee('Round off');
+
+        // A correction without the tick keeps how that bill was rounded.
+        $this->actingAs($owner)->put(route('reports.stock.update', $first), $correct)->assertSessionHasNoErrors();
+        $this->assertSame(['7632.00', '-0.30', true, '7632.00'], $saved('R-1'));
+
+        $this->actingAs($owner)->put(route('reports.stock.update', $first), $correct + ['rounds_off' => '0'])->assertSessionHasNoErrors();
+        $this->assertSame(['7632.30', '0.00', false, '7632.30'], $saved('R-1'));
+    }
+
     public function test_the_purchase_list_shows_only_the_latest_five(): void
     {
         $owner = $this->shopUser();

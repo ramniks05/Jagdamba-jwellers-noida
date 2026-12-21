@@ -14,9 +14,12 @@ use App\Models\Purity;
 use App\Models\Supplier;
 use App\Services\Foundation\SettingService;
 use App\Support\CompanyContext;
+use App\Support\PaymentDate;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -68,7 +71,10 @@ class MetalStockService
             ]);
         }
 
-        return $this->purchase($company, $branch, $metal, $purity, $grams, $supplier, (string) $attributes['rate_per_gram'], trim((string) $attributes['supplier_bill_number']), $userId);
+        $purchasedAt = PaymentDate::resolve($attributes['purchased_on'] ?? null);
+        $round = $this->roundsOff($company, $supplier, $attributes);
+
+        return $this->purchase($company, $branch, $metal, $purity, $grams, $supplier, (string) $attributes['rate_per_gram'], trim((string) $attributes['supplier_bill_number']), $purchasedAt, $round, $userId);
     }
 
     /**
@@ -168,9 +174,10 @@ class MetalStockService
             ]);
         }
 
-        $priced = $this->price($company, $grams, (string) $attributes['rate_per_gram'], $movement->tax_percent !== null ? (string) $movement->tax_percent : null);
+        $round = $this->roundsOff($company, $supplier, $attributes, $movement->rounds_off);
+        $priced = $this->price($company, $grams, (string) $attributes['rate_per_gram'], $round, $movement->tax_percent !== null ? (string) $movement->tax_percent : null);
 
-        return DB::transaction(function () use ($company, $movement, $branch, $metal, $purity, $grams, $supplier, $priced, $attributes, $userId) {
+        return DB::transaction(function () use ($company, $movement, $branch, $metal, $purity, $grams, $supplier, $priced, $round, $attributes, $userId) {
             $movement->branch_id = $branch->id;
             $movement->metal_type_id = $metal->id;
             $movement->purity_id = $purity->id;
@@ -179,10 +186,17 @@ class MetalStockService
             $movement->taxable_amount = $priced['priced']->taxableAmount;
             $movement->tax_percent = $priced['taxPercent'];
             $movement->tax_amount = $priced['priced']->taxAmount;
+            $movement->round_off = $priced['priced']->roundOff;
+            $movement->rounds_off = $round;
             $movement->total_amount = $priced['priced']->total;
             $movement->supplier_bill_number = trim((string) $attributes['supplier_bill_number']);
             $movement->reference_type = $supplier->getMorphClass();
             $movement->reference_id = $supplier->id;
+
+            if (trim((string) ($attributes['purchased_on'] ?? '')) !== '') {
+                $movement->occurred_at = $this->correctedDate($movement->occurred_at, (string) $attributes['purchased_on']);
+            }
+
             $movement->save();
 
             $narration = $this->narration($metal, $purity, $grams, $movement->supplier_bill_number);
@@ -196,28 +210,31 @@ class MetalStockService
                 $entry->party_id = $supplier->id;
                 $entry->amount = $priced['priced']->total;
                 $entry->narration = $narration;
+                $entry->occurred_at = $movement->occurred_at;
                 $entry->save();
             } else {
-                $this->ledger->post((int) $company->id, PartyType::Supplier, (int) $supplier->id, LedgerDirection::Credit, $priced['priced']->total, $narration, $movement, $userId);
+                $this->ledger->post((int) $company->id, PartyType::Supplier, (int) $supplier->id, LedgerDirection::Credit, $priced['priced']->total, $narration, $movement, $userId, $movement->occurred_at);
             }
 
             return $movement;
         });
     }
 
-    private function purchase(Company $company, Branch $branch, MetalType $metal, Purity $purity, BigDecimal $grams, Supplier $supplier, string $ratePerGram, string $billNumber, ?int $userId): MetalStockMovement
+    private function purchase(Company $company, Branch $branch, MetalType $metal, Purity $purity, BigDecimal $grams, Supplier $supplier, string $ratePerGram, string $billNumber, Carbon $purchasedAt, bool $round, ?int $userId): MetalStockMovement
     {
-        $priced = $this->price($company, $grams, $ratePerGram);
+        $priced = $this->price($company, $grams, $ratePerGram, $round);
 
-        return DB::transaction(function () use ($company, $branch, $metal, $purity, $grams, $supplier, $priced, $billNumber, $userId) {
+        return DB::transaction(function () use ($company, $branch, $metal, $purity, $grams, $supplier, $priced, $billNumber, $purchasedAt, $round, $userId) {
             $movement = $this->record((int) $branch->id, (int) $metal->id, (int) $purity->id, $grams, MetalStockKind::Purchase, $supplier, $userId, [
                 'rate_per_gram' => (string) $priced['rate'],
                 'taxable_amount' => $priced['priced']->taxableAmount,
                 'tax_percent' => $priced['taxPercent'],
                 'tax_amount' => $priced['priced']->taxAmount,
+                'round_off' => $priced['priced']->roundOff,
+                'rounds_off' => $round,
                 'total_amount' => $priced['priced']->total,
                 'supplier_bill_number' => $billNumber,
-            ]);
+            ], $purchasedAt);
             $this->ledger->post(
                 (int) $company->id,
                 PartyType::Supplier,
@@ -227,6 +244,7 @@ class MetalStockService
                 $this->narration($metal, $purity, $grams, $billNumber),
                 $movement,
                 $userId,
+                $purchasedAt,
             );
 
             return $movement;
@@ -234,9 +252,23 @@ class MetalStockService
     }
 
     /**
+     * Keeps the saved time when the day is unchanged, so a correction does not move the purchase within its day.
+     */
+    private function correctedDate(?CarbonInterface $current, string $day): Carbon
+    {
+        $timezone = config('app.timezone');
+
+        if ($current && $current->copy()->timezone($timezone)->toDateString() === Carbon::parse($day, $timezone)->toDateString()) {
+            return Carbon::instance($current);
+        }
+
+        return PaymentDate::resolve($day);
+    }
+
+    /**
      * @return array{rate: BigDecimal, taxPercent: string, priced: PricingBreakdown}
      */
-    private function price(Company $company, BigDecimal $grams, string $ratePerGram, ?string $taxPercent = null): array
+    private function price(Company $company, BigDecimal $grams, string $ratePerGram, bool $round, ?string $taxPercent = null): array
     {
         $rate = BigDecimal::of($ratePerGram)->toScale(2, RoundingMode::HalfUp);
 
@@ -256,9 +288,24 @@ class MetalStockService
                 '0',
                 $percent,
                 true,
-                (bool) $this->settings->get('pricing.round_rupee', $company),
+                $round,
             ),
         ];
+    }
+
+    /**
+     * The tick on the form wins. Without it, a correction keeps what the purchase had, and a new
+     * purchase follows the supplier, who follows the shop setting until set.
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    private function roundsOff(Company $company, Supplier $supplier, array $attributes, ?bool $saved = null): bool
+    {
+        if (array_key_exists('rounds_off', $attributes) && $attributes['rounds_off'] !== null) {
+            return filter_var($attributes['rounds_off'], FILTER_VALIDATE_BOOLEAN);
+        }
+
+        return $saved ?? $supplier->roundsOff((bool) $this->settings->get('pricing.round_rupee', $company));
     }
 
     private function narration(MetalType $metal, Purity $purity, BigDecimal $grams, ?string $billNumber = null): string
@@ -389,9 +436,9 @@ class MetalStockService
     }
 
     /**
-     * @param  array{rate_per_gram: string, taxable_amount: string, tax_percent: string, tax_amount: string, total_amount: string, supplier_bill_number?: string}|null  $money
+     * @param  array{rate_per_gram: string, taxable_amount: string, tax_percent: string, tax_amount: string, round_off?: string, rounds_off?: bool, total_amount: string, supplier_bill_number?: string}|null  $money
      */
-    private function record(int $branchId, int $metalId, int $purityId, BigDecimal $grams, MetalStockKind $kind, ?Model $reference, ?int $userId, ?array $money = null): MetalStockMovement
+    private function record(int $branchId, int $metalId, int $purityId, BigDecimal $grams, MetalStockKind $kind, ?Model $reference, ?int $userId, ?array $money = null, ?CarbonInterface $occurredAt = null): MetalStockMovement
     {
         return MetalStockMovement::query()->create([
             'branch_id' => $branchId,
@@ -403,12 +450,14 @@ class MetalStockService
             'taxable_amount' => $money['taxable_amount'] ?? null,
             'tax_percent' => $money['tax_percent'] ?? null,
             'tax_amount' => $money['tax_amount'] ?? null,
+            'round_off' => $money['round_off'] ?? '0.00',
+            'rounds_off' => $money['rounds_off'] ?? null,
             'total_amount' => $money['total_amount'] ?? null,
             'supplier_bill_number' => $money['supplier_bill_number'] ?? null,
             'reference_type' => $reference?->getMorphClass(),
             'reference_id' => $reference?->getKey(),
             'user_id' => $userId,
-            'occurred_at' => now(),
+            'occurred_at' => $occurredAt ?? now(),
         ]);
     }
 }

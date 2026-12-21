@@ -53,6 +53,8 @@ class MetalStockRequest extends FormRequest
             'supplier_uuid' => ['required_if:kind,purchase', 'nullable', 'uuid', Rule::exists('suppliers', 'uuid')->where(fn ($query) => $query->where('company_id', $this->user()->company_id))],
             'supplier_bill_number' => ['required_if:kind,purchase', 'nullable', 'string', 'max:40'],
             'rate_per_gram' => ['required_if:kind,purchase', 'nullable', 'numeric', 'gt:0', Limits::MONEY],
+            'purchased_on' => ['nullable', 'date', 'before_or_equal:today'],
+            'rounds_off' => ['sometimes', 'boolean'],
         ];
     }
 
@@ -63,6 +65,7 @@ class MetalStockRequest extends FormRequest
     {
         return [
             'supplier_bill_number.required_if' => 'Enter the supplier bill number.',
+            'purchased_on.before_or_equal' => 'The purchase date cannot be in the future.',
         ];
     }
 
@@ -74,6 +77,7 @@ class MetalStockRequest extends FormRequest
         return [
             'rate_per_gram' => 'rate',
             'supplier_bill_number' => 'supplier bill number',
+            'purchased_on' => 'purchase date',
         ];
     }
 }

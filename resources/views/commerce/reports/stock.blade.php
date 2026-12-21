@@ -102,7 +102,7 @@
                         <select class="form-select" id="stock-supplier" name="supplier_uuid" @required($showPurchase)>
                             <option value="">Choose</option>
                             @foreach ($suppliers as $supplier)
-                                <option value="{{ $supplier->uuid }}" @selected(old('supplier_uuid', $editingSupplier) === $supplier->uuid)>{{ $supplier->name }}</option>
+                                <option value="{{ $supplier->uuid }}" data-rounds="{{ $supplier->roundsOff($roundRupee) ? '1' : '0' }}" @selected(old('supplier_uuid', $editingSupplier) === $supplier->uuid)>{{ $supplier->name }}</option>
                             @endforeach
                         </select>
                     </div>
@@ -110,6 +110,11 @@
                         <label class="form-label" for="stock-bill">Supplier bill no.</label>
                         <input class="form-control @error('supplier_bill_number') is-invalid @enderror" id="stock-bill" name="supplier_bill_number" value="{{ old('supplier_bill_number', $editing?->supplier_bill_number) }}" maxlength="40" placeholder="Bill number" autocomplete="off" @required($showPurchase)>
                         @error('supplier_bill_number')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                    </div>
+                    <div class="col-md-2 col-6 {{ $showPurchase ? '' : 'd-none' }}" id="stock-date-wrap">
+                        <label class="form-label" for="stock-date">Purchase date</label>
+                        <input class="form-control @error('purchased_on') is-invalid @enderror" id="stock-date" name="purchased_on" type="date" value="{{ old('purchased_on', $editing && ! $editingOpening ? $editing->occurred_at?->timezone(config('app.timezone'))->toDateString() : now()->toDateString()) }}" max="{{ now()->toDateString() }}" @required($showPurchase) @disabled(! $showPurchase)>
+                        @error('purchased_on')<div class="invalid-feedback">{{ $message }}</div>@enderror
                     </div>
                     <div class="col-md-2 col-6">
                         <label class="form-label" for="stock-metal">Metal</label>
@@ -147,8 +152,19 @@
                         <label class="form-label" for="stock-rate">Rate / g</label>
                         <input class="form-control @error('rate_per_gram') is-invalid @enderror" id="stock-rate" name="rate_per_gram" value="{{ old('rate_per_gram', $editing?->rate_per_gram) }}" inputmode="decimal" placeholder="0.00" @required($showPurchase)>
                     </div>
+                    @php
+                        $editingRounds = $editing && ! $editingOpening
+                            ? ($editing->rounds_off ?? ($editing->reference instanceof App\Models\Supplier ? $editing->reference->roundsOff($roundRupee) : $roundRupee))
+                            : $roundRupee;
+                        $roundChecked = filter_var(old('rounds_off', $editingRounds), FILTER_VALIDATE_BOOLEAN);
+                    @endphp
                     <div class="col-12 {{ $showPurchase ? '' : 'd-none' }}" id="stock-quote">
-                        <p class="small mb-0">Metal value <strong id="stock-metal-value">0.00</strong> · GST {{ $purchaseGst }}% <strong id="stock-gst">0.00</strong> · Total <strong id="stock-total">0.00</strong></p>
+                        <input type="hidden" name="rounds_off" value="0" id="stock-round-off-blank" @disabled(! $showPurchase)>
+                        <div class="form-check form-check-inline">
+                            <input class="form-check-input" id="stock-round-off" name="rounds_off" type="checkbox" value="1" data-touched="{{ $editing || old('rounds_off') !== null ? '1' : '0' }}" @checked($roundChecked) @disabled(! $showPurchase)>
+                            <label class="form-check-label" for="stock-round-off">Round off total</label>
+                        </div>
+                        <p class="small mb-0 d-inline">Metal value <strong id="stock-metal-value">0.00</strong> · GST {{ $purchaseGst }}% <strong id="stock-gst">0.00</strong><span id="stock-round-line"> · Round off <strong id="stock-round">0.00</strong></span> · Total <strong id="stock-total">0.00</strong></p>
                     </div>
                     <div class="col-auto d-flex gap-2">
                         <button class="btn btn-primary" type="submit">{{ $editingOpening ? 'Save opening' : ($editing ? 'Save correction' : 'Add to stock') }}</button>
@@ -269,7 +285,7 @@
                                     <td>{{ $purchase->purity?->name }}</td>
                                     <td class="num">{{ $weight((string) $purchase->grams) }}</td>
                                     <td class="num">{{ $purchase->rate_per_gram !== null ? $money((string) $purchase->rate_per_gram) : '—' }}</td>
-                                    <td class="num">{{ $purchase->total_amount !== null ? $money((string) $purchase->total_amount) : '—' }}</td>
+                                    <td class="num">{{ $purchase->total_amount !== null ? $money((string) $purchase->total_amount) : '—' }}@if ((float) $purchase->round_off !== 0.0)<div class="small text-secondary">Round off {{ (float) $purchase->round_off > 0 ? '+' : '' }}{{ $money((string) $purchase->round_off) }}</div>@endif</td>
                                     <td class="text-end"><a href="{{ route('reports.stock', ['edit' => $purchase->uuid]) }}">Edit</a></td>
                                 </tr>
                             @endforeach
@@ -398,11 +414,15 @@
         const stockSupplier = document.getElementById('stock-supplier');
         const stockBillWrap = document.getElementById('stock-bill-wrap');
         const stockBill = document.getElementById('stock-bill');
+        const stockDateWrap = document.getElementById('stock-date-wrap');
+        const stockDate = document.getElementById('stock-date');
         const stockRateWrap = document.getElementById('stock-rate-wrap');
         const stockRate = document.getElementById('stock-rate');
         const stockQuote = document.getElementById('stock-quote');
         const stockForm = document.getElementById('metal-stock-form');
         const stockGrams = document.getElementById('stock-grams');
+        const stockRoundOff = document.getElementById('stock-round-off');
+        const stockRoundBlank = document.getElementById('stock-round-off-blank');
         const money = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         const round2 = (value) => Math.round((value + Number.EPSILON) * 100) / 100;
         const previewPurchase = () => {
@@ -412,15 +432,37 @@
             const gstPercent = Number(stockForm.dataset.gst || 0);
             const metalValue = grams > 0 && rate > 0 ? round2(grams * rate) : 0;
             const gst = round2(metalValue * gstPercent / 100);
-            let total = round2(metalValue + gst);
-            if (stockForm.dataset.round === '1') total = Math.round(total);
+            const exact = round2(metalValue + gst);
+            const rounds = stockRoundOff ? stockRoundOff.checked : stockForm.dataset.round === '1';
+            const total = rounds ? Math.round(exact) : exact;
+            const roundOff = round2(total - exact);
             const metalNode = document.getElementById('stock-metal-value');
             const gstNode = document.getElementById('stock-gst');
+            const roundNode = document.getElementById('stock-round');
+            const roundLine = document.getElementById('stock-round-line');
             const totalNode = document.getElementById('stock-total');
             if (metalNode) metalNode.textContent = money.format(metalValue);
             if (gstNode) gstNode.textContent = money.format(gst);
+            if (roundNode) roundNode.textContent = (roundOff > 0 ? '+' : '') + money.format(roundOff);
+            if (roundLine) roundLine.classList.toggle('d-none', !rounds);
             if (totalNode) totalNode.textContent = money.format(total);
         };
+        const followSupplierRounding = () => {
+            if (!stockRoundOff || !stockSupplier || stockRoundOff.dataset.touched === '1') return;
+            const option = stockSupplier.selectedOptions[0];
+            if (option && option.value !== '' && option.dataset.rounds !== undefined) {
+                stockRoundOff.checked = option.dataset.rounds === '1';
+            }
+            previewPurchase();
+        };
+        if (stockRoundOff) {
+            stockRoundOff.addEventListener('change', () => {
+                stockRoundOff.dataset.touched = '1';
+                previewPurchase();
+            });
+        }
+        stockSupplier?.addEventListener('change', followSupplierRounding);
+        followSupplierRounding();
         if (stockKind && stockSupplierWrap && stockSupplier && stockBillWrap && stockBill && stockRateWrap && stockRate && stockQuote) {
             const syncStockSupplier = () => {
                 const purchase = stockKind.value === 'purchase';
@@ -430,8 +472,15 @@
                 stockBillWrap.classList.toggle('d-none', !purchase);
                 stockBill.required = purchase;
                 stockBill.disabled = !purchase;
+                if (stockDateWrap && stockDate) {
+                    stockDateWrap.classList.toggle('d-none', !purchase);
+                    stockDate.required = purchase;
+                    stockDate.disabled = !purchase;
+                }
                 stockRateWrap.classList.toggle('d-none', !purchase);
                 stockQuote.classList.toggle('d-none', !purchase);
+                if (stockRoundOff) stockRoundOff.disabled = !purchase;
+                if (stockRoundBlank) stockRoundBlank.disabled = !purchase;
                 stockRate.required = purchase;
                 stockRate.disabled = !purchase;
                 previewPurchase();

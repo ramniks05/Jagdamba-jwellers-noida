@@ -66,6 +66,7 @@ class SupplierRequest extends FormRequest
             'ifsc' => ['nullable', 'regex:'.IdentityRules::IFSC],
             'kyc_status' => ['required', Rule::enum(KycStatus::class)],
             'is_active' => ['required', 'boolean'],
+            'rounds_off' => ['sometimes', 'boolean'],
             'notes' => ['nullable', 'string', 'max:1000'],
         ];
     }

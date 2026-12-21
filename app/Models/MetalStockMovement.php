@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
 
 #[Fillable([
     'company_id', 'branch_id', 'metal_type_id', 'purity_id', 'kind', 'grams',
-    'rate_per_gram', 'taxable_amount', 'tax_percent', 'tax_amount', 'total_amount', 'supplier_bill_number',
+    'rate_per_gram', 'taxable_amount', 'tax_percent', 'tax_amount', 'round_off', 'rounds_off', 'total_amount', 'supplier_bill_number',
     'reference_type', 'reference_id', 'user_id', 'occurred_at',
 ])]
 class MetalStockMovement extends Model
@@ -28,6 +28,8 @@ class MetalStockMovement extends Model
             'taxable_amount' => 'decimal:2',
             'tax_percent' => 'decimal:2',
             'tax_amount' => 'decimal:2',
+            'round_off' => 'decimal:2',
+            'rounds_off' => 'boolean',
             'total_amount' => 'decimal:2',
             'occurred_at' => 'datetime',
         ];

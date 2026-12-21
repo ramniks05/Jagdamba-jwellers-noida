@@ -17,6 +17,7 @@ use App\Services\Commerce\LedgerService;
 use App\Services\Commerce\PaymentService;
 use App\Services\Commerce\SupplierService;
 use App\Services\Foundation\NumberFormatService;
+use App\Services\Foundation\SettingService;
 use App\Support\CompanyContext;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
@@ -88,7 +89,7 @@ class SupplierController extends Controller
         ]);
     }
 
-    public function create(Request $request): View
+    public function create(Request $request, SettingService $settings, CompanyContext $context): View
     {
         $this->authorize('create', Supplier::class);
 
@@ -101,6 +102,7 @@ class SupplierController extends Controller
             ]),
             'kyc' => KycStatus::cases(),
             'forPurchase' => $request->query('for') === 'purchase',
+            'roundDefault' => (bool) $settings->get('pricing.round_rupee', $context->company()),
         ]);
     }
 
@@ -167,13 +169,14 @@ class SupplierController extends Controller
         ]);
     }
 
-    public function edit(Supplier $supplier): View
+    public function edit(Supplier $supplier, SettingService $settings, CompanyContext $context): View
     {
         $this->authorize('update', $supplier);
 
         return view('commerce.suppliers.form', [
             'supplier' => $supplier,
             'kyc' => KycStatus::cases(),
+            'roundDefault' => (bool) $settings->get('pricing.round_rupee', $context->company()),
         ]);
     }
 

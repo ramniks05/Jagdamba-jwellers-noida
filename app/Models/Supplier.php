@@ -15,7 +15,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 #[Fillable([
     'company_id', 'code', 'name', 'contact_name', 'mobile', 'email', 'address_line1',
     'address_line2', 'city', 'state', 'postal_code', 'country', 'pan', 'gstin',
-    'bank_name', 'account_number', 'ifsc', 'kyc_status', 'is_active', 'notes',
+    'bank_name', 'account_number', 'ifsc', 'kyc_status', 'is_active', 'rounds_off', 'notes',
 ])]
 class Supplier extends Model
 {
@@ -26,7 +26,13 @@ class Supplier extends Model
         return [
             'kyc_status' => KycStatus::class,
             'is_active' => 'boolean',
+            'rounds_off' => 'boolean',
         ];
+    }
+
+    public function roundsOff(bool $shopDefault): bool
+    {
+        return $this->rounds_off ?? $shopDefault;
     }
 
     public function purchases(): HasMany

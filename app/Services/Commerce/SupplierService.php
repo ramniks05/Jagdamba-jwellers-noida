@@ -72,7 +72,9 @@ class SupplierService
             'kyc_status' => KycStatus::from($attributes['kyc_status'] ?? KycStatus::Pending->value),
             'is_active' => filter_var($attributes['is_active'] ?? true, FILTER_VALIDATE_BOOLEAN),
             'notes' => $this->blank($attributes['notes'] ?? null),
-        ];
+        ] + (array_key_exists('rounds_off', $attributes)
+            ? ['rounds_off' => filter_var($attributes['rounds_off'], FILTER_VALIDATE_BOOLEAN)]
+            : []);
     }
 
     private function blank(mixed $value): ?string
