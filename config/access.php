@@ -67,6 +67,7 @@ $definitions = [
         'view' => 'View gold schemes',
         'create' => 'Run gold schemes',
         'update' => 'Update gold schemes',
+        'delete' => 'Delete gold schemes with no members',
     ],
     'users' => [
         'view' => 'View users',
@@ -186,6 +187,7 @@ return [
                 'items.delete',
                 'customers.delete',
                 'suppliers.delete',
+                'schemes.delete',
             ],
         ],
         'sales_staff' => [

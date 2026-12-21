@@ -169,7 +169,7 @@ Route::middleware(['auth', 'company.context'])->group(function () {
     Route::resource('repairs', RepairController::class)->only(['index', 'create', 'store', 'show']);
     Route::post('repairs/{repair}/status', [RepairController::class, 'status'])->name('repairs.status');
     Route::post('repairs/{repair}/deliver', [RepairController::class, 'deliver'])->name('repairs.deliver');
-    Route::resource('schemes', SchemeController::class)->only(['index', 'create', 'store', 'show']);
+    Route::resource('schemes', SchemeController::class)->only(['index', 'create', 'store', 'show', 'destroy']);
     Route::get('girvi', [GirviController::class, 'index'])->name('girvi.index');
     Route::get('girvi/create', [GirviController::class, 'create'])->name('girvi.create');
     Route::post('girvi', [GirviController::class, 'store'])->name('girvi.store');
@@ -187,8 +187,10 @@ Route::middleware(['auth', 'company.context'])->group(function () {
     Route::post('orders/{order}/cancel', [AdvanceOrderController::class, 'cancel'])->name('orders.cancel');
     Route::post('schemes/{scheme}/enroll', [SchemeController::class, 'enroll'])->name('schemes.enroll');
     Route::get('enrollments/{enrollment}', [SchemeController::class, 'enrollment'])->name('enrollments.show');
+    Route::delete('enrollments/{enrollment}', [SchemeController::class, 'destroyEnrollment'])->name('enrollments.destroy');
     Route::post('enrollments/{enrollment}/installments', [SchemeController::class, 'installment'])->name('enrollments.installments.store');
     Route::put('enrollments/{enrollment}/installments/{installment}', [SchemeController::class, 'installmentRow'])->scopeBindings()->name('enrollments.installments.row');
+    Route::delete('enrollments/{enrollment}/installments/{installment}/payment', [SchemeController::class, 'reverseInstallment'])->scopeBindings()->name('enrollments.installments.reverse');
     Route::post('enrollments/{enrollment}/mature', [SchemeController::class, 'mature'])->name('enrollments.mature');
 
     Route::get('reports/stock', [ReportController::class, 'stock'])->name('reports.stock');

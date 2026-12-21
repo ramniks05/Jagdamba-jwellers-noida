@@ -16,6 +16,15 @@
             @if ($canEnroll)
                 <a class="btn btn-primary" href="#add-member"><i class="bi bi-person-plus"></i> Add member</a>
             @endif
+            @can('delete', $scheme)
+                @if ($scheme->enrollments->isEmpty())
+                    <form method="POST" action="{{ route('schemes.destroy', $scheme) }}" onsubmit="return confirm(@js('Delete scheme '.$scheme->name.'? This cannot be undone.'));">
+                        @csrf
+                        @method('DELETE')
+                        <button class="btn btn-outline-danger" type="submit"><i class="bi bi-trash"></i> Delete scheme</button>
+                    </form>
+                @endif
+            @endcan
         </div>
     </div>
 
@@ -132,6 +141,15 @@
                                 @can('create', App\Models\Sale::class)
                                     @if ($enrollment->customer)
                                         · <a href="{{ route('sales.create', ['customer' => $enrollment->customer->uuid]) }}">Bill</a>
+                                    @endif
+                                @endcan
+                                @can('update', $enrollment)
+                                    @if ($enrollment->status === 'active' && (int) $enrollment->paid_count === 0)
+                                        <form class="d-inline" method="POST" action="{{ route('enrollments.destroy', $enrollment) }}" onsubmit="return confirm(@js('Remove '.($enrollment->customer?->name ?? 'this member').' from this scheme? Passbook '.$enrollment->number.' will be deleted.'));">
+                                            @csrf
+                                            @method('DELETE')
+                                            · <button class="btn btn-link btn-sm p-0 align-baseline text-danger" type="submit">Remove</button>
+                                        </form>
                                     @endif
                                 @endcan
                             </td>

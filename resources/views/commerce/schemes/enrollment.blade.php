@@ -46,6 +46,15 @@
                     <a class="btn {{ $enrollment->status === 'matured' ? 'btn-primary' : 'btn-outline-primary' }}" href="{{ route('sales.create', ['customer' => $enrollment->customer->uuid]) }}"><i class="bi bi-receipt"></i> Make the bill</a>
                 @endif
             @endcan
+            @can('update', $enrollment)
+                @if ($open && $paidCount === 0)
+                    <form method="POST" action="{{ route('enrollments.destroy', $enrollment) }}" onsubmit="return confirm(@js('Remove '.($enrollment->customer?->name ?? 'this member').' from this scheme? Passbook '.$enrollment->number.' will be deleted.'));">
+                        @csrf
+                        @method('DELETE')
+                        <button class="btn btn-outline-danger" type="submit"><i class="bi bi-trash"></i> Remove member</button>
+                    </form>
+                @endif
+            @endcan
         </div>
     </div>
 
@@ -184,6 +193,12 @@
                     @csrf
                     @method('PUT')
                 </form>
+                @if ($open && $row->paid_at !== null)
+                    <form id="reverse-{{ $row->id }}" method="POST" action="{{ route('enrollments.installments.reverse', [$enrollment, $row]) }}" onsubmit="return confirm('Reverse the payment for month {{ $loop->iteration }}? Its receipt is removed and the month is due again.');">
+                        @csrf
+                        @method('DELETE')
+                    </form>
+                @endif
             @endforeach
             <div class="table-responsive">
                 <table class="table mb-0 align-middle">
@@ -240,6 +255,11 @@
                                         <button class="btn btn-sm {{ $paid ? 'btn-outline-primary' : 'btn-primary' }}" type="submit" form="{{ $formId }}">
                                             <i class="bi bi-check-lg"></i> {{ $paid ? 'Save row' : 'Record payment' }}
                                         </button>
+                                        @if ($paid && $open)
+                                            <button class="btn btn-sm btn-outline-danger" type="submit" form="reverse-{{ $row->id }}">
+                                                <i class="bi bi-arrow-counterclockwise"></i> Reverse
+                                            </button>
+                                        @endif
                                     @elseif ($waiting && $open)
                                         <span class="small text-secondary"><i class="bi bi-lock"></i> Pay month {{ $nextMonth }} first</span>
                                     @endif
@@ -250,7 +270,7 @@
                 </table>
             </div>
             <div class="card-body small text-secondary">
-                Months are paid in order: the next month opens when the one before it is paid. A paid month can have its date, paid by and reference corrected here; the receipt changes with it. The amount of a paid month can change only while the scheme is open, and only for a scheme with a changing monthly amount.
+                Months are paid in order: the next month opens when the one before it is paid. A paid month can have its date, paid by and reference corrected here; the receipt changes with it. The amount of a paid month can change only while the scheme is open, and only for a scheme with a changing monthly amount. A month paid by mistake can be reversed while the scheme is open: its receipt is removed and the month is due again. A member added by mistake can be removed once no month is paid.
             </div>
         </div>
     @endcan

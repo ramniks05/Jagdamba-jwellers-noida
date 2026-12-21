@@ -173,6 +173,171 @@ class SchemePassbookRowTest extends TestCase
         $this->assertSame('upi', Payment::query()->findOrFail($months[0]->refresh()->payment_id)->method->value);
     }
 
+    public function test_a_month_paid_by_mistake_can_be_reversed_and_paid_again(): void
+    {
+        [$owner, $enrollment, $months] = $this->passbook('fixed', '5000', 3);
+        $row = fn ($month) => route('enrollments.installments.row', [$enrollment, $month]);
+        $reverse = fn ($month) => route('enrollments.installments.reverse', [$enrollment, $month]);
+        foreach ([0, 1] as $index) {
+            $this->actingAs($owner)->put($row($months[$index]), [
+                'amount' => '5000', 'method' => 'cash', 'paid_on' => '2026-09-1'.$index,
+            ])->assertSessionHasNoErrors();
+        }
+
+        $this->actingAs($owner)->get(route('enrollments.show', $enrollment))
+            ->assertOk()
+            ->assertSee('form="reverse-'.$months[1]->id.'"', false)
+            ->assertDontSee('form="reverse-'.$months[2]->id.'"', false);
+
+        // Month 3 was never paid, so there is nothing to reverse.
+        $this->actingAs($owner)->delete($reverse($months[2]))->assertSessionHasErrors('amount');
+
+        $this->seeShop($owner);
+        $receipt = $months[1]->refresh()->payment_id;
+        $this->actingAs($owner)->delete($reverse($months[1]))
+            ->assertSessionHasNoErrors()
+            ->assertRedirect(route('enrollments.show', $enrollment).'#month-'.$months[1]->id);
+
+        $this->seeShop($owner);
+        $months[1]->refresh();
+        $this->assertNull($months[1]->paid_at);
+        $this->assertNull($months[1]->payment_id);
+        $this->assertSame('5000.00', (string) $months[1]->amount);
+        $this->assertNull(Payment::query()->find($receipt), 'The mistaken receipt is removed.');
+        $this->assertNotNull($months[0]->refresh()->paid_at, 'Other months stay paid.');
+        $this->assertSame(1, Payment::query()->count());
+
+        $this->actingAs($owner)->get(route('enrollments.show', $enrollment))
+            ->assertSee('Collect month 2 of 3', false);
+
+        // The month can be paid again the right way.
+        $this->actingAs($owner)->put($row($months[1]), [
+            'amount' => '5000', 'method' => 'upi', 'paid_on' => '2026-09-20',
+        ])->assertSessionHasNoErrors();
+        $this->seeShop($owner);
+        $this->assertSame('2026-09-20', $months[1]->refresh()->paid_at->timezone(config('app.timezone'))->toDateString());
+    }
+
+    public function test_a_variable_month_goes_back_to_no_amount_and_a_matured_scheme_cannot_be_reversed(): void
+    {
+        [$owner, $enrollment, $months] = $this->passbook('variable', null, 2);
+        foreach ($months as $month) {
+            $this->actingAs($owner)->put(route('enrollments.installments.row', [$enrollment, $month]), [
+                'amount' => '4000', 'method' => 'cash', 'paid_on' => '2026-08-10',
+            ])->assertSessionHasNoErrors();
+        }
+
+        $this->actingAs($owner)->delete(route('enrollments.installments.reverse', [$enrollment, $months[1]]))->assertSessionHasNoErrors();
+        $this->seeShop($owner);
+        $this->assertSame('0.00', (string) $months[1]->refresh()->amount);
+        $this->assertNull($months[1]->paid_at);
+
+        $this->actingAs($owner)->put(route('enrollments.installments.row', [$enrollment, $months[1]]), [
+            'amount' => '4000', 'method' => 'cash', 'paid_on' => '2026-09-10',
+        ])->assertSessionHasNoErrors();
+        $this->actingAs($owner)->post(route('enrollments.mature', $enrollment))->assertSessionHasNoErrors();
+
+        $this->actingAs($owner)->delete(route('enrollments.installments.reverse', [$enrollment, $months[0]]))->assertSessionHasErrors('amount');
+        $this->seeShop($owner);
+        $this->assertNotNull($months[0]->refresh()->paid_at);
+        $this->assertSame(2, Payment::query()->count());
+        $this->actingAs($owner)->get(route('enrollments.show', $enrollment))
+            ->assertDontSee('form="reverse-', false);
+    }
+
+    public function test_a_member_added_by_mistake_can_be_removed_while_no_month_is_paid(): void
+    {
+        [$owner, $enrollment, $months] = $this->passbook('fixed', '5000', 3);
+        $scheme = $enrollment->scheme;
+
+        $this->actingAs($owner)->get(route('schemes.show', $scheme))
+            ->assertOk()
+            ->assertSee('action="'.route('enrollments.destroy', $enrollment).'"', false);
+
+        // A paid month keeps the member; it has to be reversed first.
+        $this->actingAs($owner)->put(route('enrollments.installments.row', [$enrollment, $months[0]]), [
+            'amount' => '5000', 'method' => 'cash', 'paid_on' => '2026-08-10',
+        ])->assertSessionHasNoErrors();
+        $this->actingAs($owner)->get(route('enrollments.show', $enrollment))
+            ->assertDontSee('Remove member');
+        $this->actingAs($owner)->delete(route('enrollments.destroy', $enrollment))
+            ->assertSessionHasErrors(['scheme' => 'This passbook has 1 paid month. Reverse it first, then remove the member.']);
+        $this->seeShop($owner);
+        $this->assertTrue(SchemeEnrollment::query()->whereKey($enrollment->id)->exists());
+
+        $this->actingAs($owner)->delete(route('enrollments.installments.reverse', [$enrollment, $months[0]]))->assertSessionHasNoErrors();
+        $this->actingAs($owner)->get(route('enrollments.show', $enrollment))
+            ->assertSee('Remove member');
+
+        $this->actingAs($owner)->delete(route('enrollments.destroy', $enrollment))
+            ->assertSessionHasNoErrors()
+            ->assertRedirect(route('schemes.show', $scheme));
+
+        $this->seeShop($owner);
+        $this->assertFalse(SchemeEnrollment::query()->whereKey($enrollment->id)->exists());
+        $this->assertSame(0, SchemeInstallment::query()->where('scheme_enrollment_id', $enrollment->id)->count());
+        $this->assertSame(0, Payment::query()->count());
+        $this->actingAs($owner)->get(route('schemes.show', $scheme))
+            ->assertOk()
+            ->assertSee('No members yet.');
+    }
+
+    public function test_a_matured_member_cannot_be_removed(): void
+    {
+        [$owner, $enrollment, $months] = $this->passbook('fixed', '5000', 1);
+        $this->actingAs($owner)->put(route('enrollments.installments.row', [$enrollment, $months[0]]), [
+            'amount' => '5000', 'method' => 'cash', 'paid_on' => '2026-08-10',
+        ])->assertSessionHasNoErrors();
+        $this->actingAs($owner)->post(route('enrollments.mature', $enrollment))->assertSessionHasNoErrors();
+
+        $this->actingAs($owner)->delete(route('enrollments.destroy', $enrollment))->assertSessionHasErrors('scheme');
+        $this->seeShop($owner);
+        $this->assertTrue(SchemeEnrollment::query()->whereKey($enrollment->id)->exists());
+    }
+
+    public function test_the_owner_can_delete_a_scheme_nobody_has_joined(): void
+    {
+        [$owner, $enrollment] = $this->passbook('fixed', '5000', 3);
+        $scheme = $enrollment->scheme;
+        $manager = User::factory()->create(['company_id' => $owner->company_id, 'email' => 'manager@jagdamba.test']);
+        app(\App\Services\Access\AccessProvisioner::class)->grant($manager, 'manager');
+
+        // A scheme with a member stays; the member has to be removed first.
+        $this->actingAs($owner)->get(route('schemes.show', $scheme))->assertDontSee('Delete scheme');
+        $this->actingAs($owner)->delete(route('schemes.destroy', $scheme))
+            ->assertSessionHasErrors(['scheme' => 'This scheme has 1 member. Remove the member first, or close the scheme to new members instead.']);
+        $this->seeShop($owner);
+        $this->assertTrue(GoldScheme::query()->whereKey($scheme->id)->exists());
+
+        $this->actingAs($owner)->delete(route('enrollments.destroy', $enrollment))->assertSessionHasNoErrors();
+
+        $this->actingAs($manager)->get(route('schemes.show', $scheme))->assertOk()->assertDontSee('Delete scheme');
+        $this->actingAs($manager)->delete(route('schemes.destroy', $scheme))->assertForbidden();
+
+        $this->actingAs($owner)->get(route('schemes.index'))
+            ->assertOk()
+            ->assertSee('action="'.route('schemes.destroy', $scheme).'"', false);
+        $this->actingAs($owner)->get(route('schemes.show', $scheme))->assertSee('Delete scheme');
+        $this->actingAs($owner)->delete(route('schemes.destroy', $scheme))
+            ->assertSessionHasNoErrors()
+            ->assertRedirect(route('schemes.index'));
+
+        $this->seeShop($owner);
+        $this->assertFalse(GoldScheme::withTrashed()->whereKey($scheme->id)->exists());
+
+        // The code is free again, so the scheme can be made again the right way.
+        $this->actingAs($owner)->post(route('schemes.store'), [
+            'code' => $scheme->code,
+            'name' => 'Row test scheme again',
+            'installment_mode' => 'fixed',
+            'monthly_amount' => '5000',
+            'duration_months' => '11',
+            'bonus_type' => 'fixed',
+            'bonus_value' => '0',
+            'is_active' => '1',
+        ])->assertSessionHasNoErrors()->assertRedirect();
+    }
+
     /**
      * A fixed or variable scheme with one member who has joined on 1 Aug 2026 (tests run on 6 Oct 2026).
      *

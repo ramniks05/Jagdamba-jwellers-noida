@@ -94,6 +94,14 @@ class SchemeController extends Controller
         ]);
     }
 
+    public function destroy(GoldScheme $scheme, SchemeService $schemes): RedirectResponse
+    {
+        $this->authorize('delete', $scheme);
+        $schemes->delete($scheme);
+
+        return redirect()->route('schemes.index')->with('status', 'Scheme '.$scheme->name.' deleted.');
+    }
+
     public function enroll(SchemeEnrollRequest $request, GoldScheme $scheme, SchemeService $schemes): RedirectResponse
     {
         $data = $request->validated();
@@ -176,6 +184,26 @@ class SchemeController extends Controller
         return redirect()->route('enrollments.show', $enrollment)
             ->withFragment('month-'.$saved->id)
             ->with('status', 'Month saved.');
+    }
+
+    public function reverseInstallment(SchemeEnrollment $enrollment, SchemeInstallment $installment, SchemeService $schemes): RedirectResponse
+    {
+        $this->authorize('update', $enrollment);
+        $reversed = $schemes->reverse($enrollment, $installment);
+
+        return redirect()->route('enrollments.show', $enrollment)
+            ->withFragment('month-'.$reversed->id)
+            ->with('status', 'Payment reversed. The month is due again.');
+    }
+
+    public function destroyEnrollment(SchemeEnrollment $enrollment, SchemeService $schemes): RedirectResponse
+    {
+        $this->authorize('update', $enrollment);
+        $enrollment->load('scheme', 'customer');
+        $schemes->remove($enrollment);
+        $back = $enrollment->scheme ? route('schemes.show', $enrollment->scheme) : route('schemes.index');
+
+        return redirect($back)->with('status', ($enrollment->customer?->name ?? 'Member').' removed from the scheme. Passbook '.$enrollment->number.' is deleted.');
     }
 
     public function mature(SchemeEnrollment $enrollment, SchemeService $schemes): RedirectResponse

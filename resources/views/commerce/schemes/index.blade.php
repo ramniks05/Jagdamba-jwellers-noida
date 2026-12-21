@@ -46,6 +46,15 @@
                                     @endif
                                 @endcan
                                 <a href="{{ route('schemes.show', $scheme) }}">Open</a>
+                                @can('delete', $scheme)
+                                    @if ((int) $scheme->enrollments_count === 0)
+                                        <form class="d-inline" method="POST" action="{{ route('schemes.destroy', $scheme) }}" onsubmit="return confirm(@js('Delete scheme '.$scheme->name.'? This cannot be undone.'));">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button class="btn btn-link btn-sm p-0 ms-2 align-baseline text-danger" type="submit">Delete</button>
+                                        </form>
+                                    @endif
+                                @endcan
                             </td>
                         </tr>
                     @empty

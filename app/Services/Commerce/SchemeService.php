@@ -248,6 +248,95 @@ class SchemeService
     }
 
     /**
+     * Undoes a month paid by mistake: its receipt is removed and the month is due again.
+     * Only while the scheme is open, because maturity is worked out from the paid months.
+     */
+    public function reverse(SchemeEnrollment $enrollment, SchemeInstallment $row): SchemeInstallment
+    {
+        return DB::transaction(function () use ($enrollment, $row) {
+            $this->context->ensureId((int) $enrollment->company_id);
+            $enrollment->load('scheme');
+            $installment = SchemeInstallment::query()
+                ->whereKey($row->id)
+                ->where('scheme_enrollment_id', $enrollment->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($installment->paid_at === null) {
+                throw ValidationException::withMessages([
+                    'amount' => 'This month is not paid, so there is nothing to reverse.',
+                ]);
+            }
+
+            if ($enrollment->status !== 'active') {
+                throw ValidationException::withMessages([
+                    'amount' => 'A paid month cannot be reversed after the scheme has matured.',
+                ]);
+            }
+
+            $paymentId = $installment->payment_id;
+            $installment->payment_id = null;
+            $installment->paid_at = null;
+            $installment->amount = $enrollment->scheme->monthly_amount ?? '0.00';
+            $installment->save();
+
+            if ($paymentId) {
+                Payment::query()->whereKey($paymentId)->delete();
+            }
+
+            return $installment;
+        });
+    }
+
+    /**
+     * Deletes a scheme that nobody has joined. The code is freed so the scheme can be made again.
+     */
+    public function delete(GoldScheme $scheme): void
+    {
+        DB::transaction(function () use ($scheme) {
+            $this->context->ensureId((int) $scheme->company_id);
+            $locked = GoldScheme::query()->whereKey($scheme->id)->lockForUpdate()->firstOrFail();
+            $members = $locked->enrollments()->count();
+
+            if ($members > 0) {
+                throw ValidationException::withMessages([
+                    'scheme' => 'This scheme has '.$members.' '.($members === 1 ? 'member' : 'members').'. Remove '.($members === 1 ? 'the member' : 'every member').' first, or close the scheme to new members instead.',
+                ]);
+            }
+
+            $locked->forceDelete();
+        });
+    }
+
+    /**
+     * Removes a member added by mistake. Only a passbook with no paid month can go, so no receipt is lost.
+     */
+    public function remove(SchemeEnrollment $enrollment): void
+    {
+        DB::transaction(function () use ($enrollment) {
+            $this->context->ensureId((int) $enrollment->company_id);
+            $locked = SchemeEnrollment::query()->whereKey($enrollment->id)->lockForUpdate()->firstOrFail();
+
+            if ($locked->status !== 'active') {
+                throw ValidationException::withMessages([
+                    'scheme' => 'A matured passbook cannot be removed.',
+                ]);
+            }
+
+            $paid = $locked->installments()->whereNotNull('paid_at')->count();
+
+            if ($paid > 0) {
+                throw ValidationException::withMessages([
+                    'scheme' => 'This passbook has '.$paid.' paid '.($paid === 1 ? 'month' : 'months').'. Reverse '.($paid === 1 ? 'it' : 'them').' first, then remove the member.',
+                ]);
+            }
+
+            $locked->installments()->delete();
+            $locked->delete();
+        });
+    }
+
+    /**
      * @param  array<string, mixed>  $attributes
      */
     private function receipt(SchemeEnrollment $enrollment, BigDecimal $amount, array $attributes, Carbon $paidAt, ?int $userId): Payment
