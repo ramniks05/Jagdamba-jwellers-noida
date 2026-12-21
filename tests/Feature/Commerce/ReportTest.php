@@ -238,10 +238,13 @@ class ReportTest extends TestCase
 
         $page = $this->actingAs($owner)->get(route('items.index'))
             ->assertOk()
-            ->assertSee('In stock by category · 4 pcs')
+            ->assertSee('Pieces by category · 4 left of 5 pcs · 1 sold')
+            ->assertSee('left of 3 pcs')
             ->assertSee('Pieces by category report');
         $summary = $page->viewData('categorySummary')->keyBy('name');
         $this->assertSame(2, $summary['Ring']['in_stock']);
+        $this->assertSame(3, $summary['Ring']['total']);
+        $this->assertSame(1, $summary['Ring']['sold']);
         $this->assertSame(2, $summary['Chain']['in_stock']);
         $this->assertSame('20.000', $summary['Chain']['net']);
 

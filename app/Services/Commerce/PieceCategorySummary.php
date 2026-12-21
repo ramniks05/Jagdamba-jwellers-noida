@@ -12,7 +12,7 @@ class PieceCategorySummary
     /**
      * Pieces by category and status. Own-gold pieces are left out, as on the Pieces page.
      *
-     * @return Collection<int, array{uuid: ?string, id: ?int, name: string, in_stock: int, gross: string, net: string, reserved: int, repair: int, sold: int}>
+     * @return Collection<int, array{uuid: ?string, id: ?int, name: string, in_stock: int, gross: string, net: string, reserved: int, repair: int, sold: int, total: int}>
      */
     public function rows(?string $metalUuid = null, ?string $locationUuid = null): Collection
     {
@@ -55,6 +55,7 @@ class PieceCategorySummary
                     'reserved' => (int) $row->reserved,
                     'repair' => (int) $row->repair,
                     'sold' => (int) $row->sold,
+                    'total' => (int) $row->in_stock + (int) $row->reserved + (int) $row->repair + (int) $row->sold,
                 ];
             })
             ->sortBy('sort')

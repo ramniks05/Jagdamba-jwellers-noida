@@ -25,7 +25,7 @@
     @if ($categorySummary->isNotEmpty())
         <section class="category-summary" aria-label="In stock by category">
             <div class="category-summary-head">
-                <div class="weigh-section-title mb-0"><i class="bi bi-tags"></i> In stock by category · {{ $categorySummary->sum('in_stock') }} pcs</div>
+                <div class="weigh-section-title mb-0"><i class="bi bi-tags"></i> Pieces by category · {{ $categorySummary->sum('in_stock') }} left of {{ $categorySummary->sum('total') }} pcs · {{ $categorySummary->sum('sold') }} sold</div>
                 <div class="d-flex gap-3 small">
                     @if ($categoryUuid !== '')
                         <a href="{{ route('items.index', ['status' => $status] + array_filter(['search' => $search])) }}">Show all categories</a>
@@ -40,8 +40,8 @@
                     @php($key = $row['uuid'] ?? 'none')
                     <a class="category-tile {{ $categoryUuid === $key ? 'is-active' : '' }}" href="{{ route('items.index', ['status' => 'available', 'category' => $key] + array_filter(['search' => $search])) }}">
                         <div class="category-tile-name" title="{{ $row['name'] }}">{{ $row['name'] }}</div>
-                        <div class="category-tile-count">{{ $row['in_stock'] }} <small>pcs</small></div>
-                        <div class="category-tile-weight">Net {{ $weight($row['net']) }}</div>
+                        <div class="category-tile-count">{{ $row['in_stock'] }} <small>left of {{ $row['total'] }} pcs</small></div>
+                        <div class="category-tile-weight">Sold {{ $row['sold'] }}@if ($row['reserved'] + $row['repair'] > 0) · On hold {{ $row['reserved'] + $row['repair'] }}@endif · Net {{ $weight($row['net']) }}</div>
                     </a>
                 @endforeach
             </div>

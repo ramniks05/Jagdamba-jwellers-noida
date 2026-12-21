@@ -61,7 +61,7 @@ class ItemController extends Controller
             'statuses' => ItemStatus::cases(),
             'categoryUuid' => $categoryUuid,
             'categoryName' => $categoryUuid === 'none' ? 'No category' : $category?->name,
-            'categorySummary' => $summary->rows()->filter(fn (array $row) => $row['in_stock'] > 0)->values(),
+            'categorySummary' => $summary->rows()->filter(fn (array $row) => $row['total'] > 0)->values(),
             'counts' => Item::query()->where('own_gold', false)->selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status'),
             'weight' => fn (string $amount) => $format->weight($amount, $context->company()),
         ]);
