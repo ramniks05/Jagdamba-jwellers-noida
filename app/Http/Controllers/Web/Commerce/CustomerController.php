@@ -11,14 +11,16 @@ use App\Http\Requests\Commerce\CustomerDetailsRequest;
 use App\Http\Requests\Commerce\CustomerRequest;
 use App\Http\Requests\Commerce\ReceiptRequest;
 use App\Models\Customer;
-use App\Models\Society;
 use App\Models\LedgerEntry;
+use App\Models\Society;
 use App\Services\Commerce\CustomerService;
 use App\Services\Commerce\LedgerService;
 use App\Services\Commerce\PaymentService;
+use App\Services\Commerce\ShopDashboard;
 use App\Services\Foundation\NumberFormatService;
 use App\Support\CompanyContext;
 use Brick\Math\BigDecimal;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -26,14 +28,24 @@ use Illuminate\View\View;
 
 class CustomerController extends Controller
 {
-    public function index(Request $request): View
+    public function index(Request $request, ShopDashboard $dashboard, NumberFormatService $format, CompanyContext $context): View
     {
         $this->authorize('viewAny', Customer::class);
         $search = trim((string) $request->query('search', ''));
         $societyUuid = trim((string) $request->query('society', ''));
         $premium = (string) $request->query('premium', '');
+        $people = fn () => Customer::query()->where('is_system', false);
+        $collect = $dashboard->toCollect(0);
+        $monthStart = now()->timezone(config('app.timezone'))->startOfMonth();
+        $canReports = $request->user()?->can('reports.view') ?? false;
 
         return view('commerce.customers.index', [
+            'kpis' => [
+                ['label' => 'Customers', 'value' => $people()->count(), 'icon' => 'people', 'foot' => 'On the books'],
+                ['label' => 'Premium', 'value' => $people()->where('is_premium', true)->count(), 'icon' => 'star', 'tone' => 'amber', 'foot' => 'Show premium only', 'url' => route('customers.index', ['premium' => 'yes'])],
+                ['label' => 'New this month', 'value' => $people()->where('created_at', '>=', $monthStart)->count(), 'icon' => 'person-plus', 'tone' => 'green', 'foot' => 'Added since '.$monthStart->format('d M')],
+                ['label' => 'To collect', 'value' => $format->money($collect['total'], $context->company()), 'icon' => 'hourglass-split', 'tone' => (float) $collect['total'] > 0 ? 'red' : 'blue', 'foot' => $collect['count'].' '.($collect['count'] === 1 ? 'customer owes' : 'customers owe'), 'url' => $canReports ? route('reports.outstanding') : null],
+            ],
             'search' => $search,
             'societyUuid' => $societyUuid,
             'premium' => $premium,
@@ -54,9 +66,9 @@ class CustomerController extends Controller
     }
 
     /**
-     * @return \Illuminate\Database\Eloquent\Collection<int, Society>
+     * @return Collection<int, Society>
      */
-    private function societyChoices(): \Illuminate\Database\Eloquent\Collection
+    private function societyChoices(): Collection
     {
         return Society::query()->active()->orderBy('sort_order')->orderBy('name')->get(['uuid', 'name']);
     }

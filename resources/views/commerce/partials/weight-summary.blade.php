@@ -1,22 +1,20 @@
 @if ($weights['rows'] !== [])
-    <div class="row g-3 mb-3">
-        <div class="col-md-3 col-6">
-            <div class="card stat-card h-100">
-                <div class="card-body">
-                    <div class="stat-label">Net weight</div>
-                    <div class="fw-semibold fs-5">{{ $weight($weights['net']) }}</div>
-                    <div class="small text-secondary">Gross {{ $weight($weights['gross']) }}</div>
-                </div>
+    <div class="weight-strip">
+        <div class="weight-chip is-total">
+            <span class="weight-chip-icon"><i class="bi bi-speedometer2"></i></span>
+            <div>
+                <div class="weight-chip-label">Net weight</div>
+                <div class="weight-chip-value">{{ $weight($weights['net']) }}</div>
+                <div class="weight-chip-sub">Gross {{ $weight($weights['gross']) }}</div>
             </div>
         </div>
         @foreach ($weights['rows'] as $row)
-            <div class="col-md-3 col-6">
-                <div class="card stat-card h-100">
-                    <div class="card-body">
-                        <div class="stat-label">{{ $row['label'] }}</div>
-                        <div class="fw-semibold">{{ $weight($row['net']) }}</div>
-                        <div class="small text-secondary">Gross {{ $weight($row['gross']) }}</div>
-                    </div>
+            <div class="weight-chip">
+                <span class="weight-chip-icon"><i class="bi bi-gem"></i></span>
+                <div>
+                    <div class="weight-chip-label">{{ $row['label'] }}</div>
+                    <div class="weight-chip-value">{{ $weight($row['net']) }}</div>
+                    <div class="weight-chip-sub">Gross {{ $weight($row['gross']) }}</div>
                 </div>
             </div>
         @endforeach

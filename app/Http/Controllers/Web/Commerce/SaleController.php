@@ -101,6 +101,10 @@ class SaleController extends Controller
         $received = $matched->reduce(fn (BigDecimal $carry, Sale $sale) => $carry->plus((string) $sale->paid_amount), BigDecimal::zero());
         $carried = $matched->reduce(fn (BigDecimal $carry, Sale $sale) => $carry->plus((string) $sale->previous_due), BigDecimal::zero());
         $weightRows = $weights->sales(clone $query);
+        $owing = $billed->plus($carried);
+        $collected = $owing->isPositive()
+            ? min(100, (int) round($received->toFloat() / $owing->toFloat() * 100))
+            : 0;
 
         return view('commerce.sales.index', [
             'sales' => $query->withSum('lines as net_weight', 'net_weight')->withSum('lines as gross_weight', 'gross_weight')->orderByRaw('date(sold_at) desc')->orderByDesc('number')->paginate(20)->withQueryString(),
@@ -116,6 +120,8 @@ class SaleController extends Controller
             'billed' => $format->money((string) $billed, $company),
             'received' => $format->money((string) $received, $company),
             'due' => $format->money((string) $billed->minus($received)->plus($carried), $company),
+            'hasDue' => $owing->isGreaterThan($received),
+            'collected' => $collected,
             'money' => fn (string $amount) => $format->money($amount, $company),
             'weight' => fn (string $amount) => $format->weight($amount, $company),
         ]);

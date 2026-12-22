@@ -10,11 +10,15 @@
         @endcan
     </div>
     @include('commerce.old-gold.tabs', ['active' => 'exchanges'])
-    <form class="d-flex flex-wrap gap-2 mb-3" method="GET" action="{{ route('old-gold.index') }}">
-        <input class="form-control" style="max-width: 22rem" name="search" value="{{ $search }}" placeholder="Number, customer name or mobile">
-        <button class="btn btn-outline-secondary" type="submit"><i class="bi bi-search"></i> Find</button>
+    @include('commerce.partials.kpis')
+    <form class="list-toolbar" method="GET" action="{{ route('old-gold.index') }}">
+        <div class="sales-search-box">
+            <i class="bi bi-search" aria-hidden="true"></i>
+            <input class="form-control" name="search" value="{{ $search }}" placeholder="Number, customer name or mobile" aria-label="Find exchange">
+        </div>
+        <button class="btn btn-primary" type="submit">Find</button>
         @if ($search !== '')
-            <a class="btn btn-link" href="{{ route('old-gold.index') }}">Clear</a>
+            <a class="btn btn-outline-secondary" href="{{ route('old-gold.index') }}"><i class="bi bi-x-lg"></i> Clear</a>
         @endif
     </form>
     <div class="card">

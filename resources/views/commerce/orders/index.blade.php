@@ -9,6 +9,7 @@
             <a class="btn btn-primary" href="{{ route('orders.create') }}"><i class="bi bi-plus-lg"></i> New order</a>
         @endcan
     </div>
+    @include('commerce.partials.kpis')
     <div class="d-flex flex-wrap gap-2 mb-3">
         @foreach (['open' => 'To deliver', 'delivered' => 'Delivered', 'cancelled' => 'Cancelled', 'all' => 'All'] as $key => $label)
             <a class="btn btn-sm {{ $show === $key ? 'btn-primary' : 'btn-outline-secondary' }}" href="{{ route('orders.index', ['show' => $key]) }}">{{ $label }}</a>

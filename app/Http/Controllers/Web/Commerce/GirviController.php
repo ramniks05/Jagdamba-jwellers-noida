@@ -31,8 +31,17 @@ class GirviController extends Controller
     {
         $this->authorize('viewAny', GirviPledge::class);
         $show = in_array($request->query('show'), ['open', 'released', 'all'], true) ? (string) $request->query('show') : 'open';
+        $company = $context->company();
+        $open = fn () => GirviPledge::query()->where('status', 'open');
+        $monthStart = now()->timezone(config('app.timezone'))->startOfMonth()->toDateString();
 
         return view('commerce.girvi.index', [
+            'kpis' => [
+                ['label' => 'Gold in shop', 'value' => $open()->count(), 'icon' => 'safe2', 'foot' => 'Open girvi'],
+                ['label' => 'Loan given', 'value' => $format->money((string) ($open()->sum('principal') ?: '0'), $company), 'icon' => 'cash-stack', 'tone' => 'blue', 'foot' => 'Principal on open girvi'],
+                ['label' => 'Gold held', 'value' => $format->weight((string) ($open()->sum('net_weight') ?: '0'), $company), 'icon' => 'gem', 'tone' => 'amber', 'foot' => 'Net weight'],
+                ['label' => 'Released', 'value' => GirviPledge::query()->where('status', 'released')->whereDate('released_at', '>=', $monthStart)->count(), 'icon' => 'unlock', 'tone' => 'green', 'foot' => 'Gold given back this month'],
+            ],
             'pledges' => GirviPledge::query()
                 ->with(['customer', 'items.metalType', 'items.purity', 'metalType', 'purity'])
                 ->when($show !== 'all', fn ($query) => $query->where('status', $show))

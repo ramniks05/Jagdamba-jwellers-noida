@@ -33,8 +33,18 @@ class AdvanceOrderController extends Controller
     {
         $this->authorize('viewAny', AdvanceOrder::class);
         $show = in_array($request->query('show'), ['open', 'delivered', 'cancelled', 'all'], true) ? $request->query('show') : 'open';
+        $today = now()->timezone(config('app.timezone'))->toDateString();
+        $open = fn () => AdvanceOrder::query()->whereIn('status', AdvanceOrder::OPEN);
+        $late = $open()->where('status', 'booked')->whereDate('due_on', '<', $today)->count();
+        $held = (string) ($open()->selectRaw('coalesce(sum(advance_paid), 0) - coalesce(sum(advance_refunded), 0) as held')->value('held') ?: '0');
 
         return view('commerce.orders.index', [
+            'kpis' => [
+                ['label' => 'Open orders', 'value' => $open()->count(), 'icon' => 'journal-bookmark', 'foot' => 'Being made or ready'],
+                ['label' => 'Ready to deliver', 'value' => $open()->where('status', 'ready')->count(), 'icon' => 'check2-circle', 'tone' => 'green', 'foot' => 'Call the customer'],
+                ['label' => 'Late', 'value' => $late, 'icon' => 'alarm', 'tone' => $late > 0 ? 'red' : 'amber', 'foot' => 'Past the delivery date'],
+                ['label' => 'Advance held', 'value' => $format->money($held, $context->company()), 'icon' => 'wallet2', 'tone' => 'blue', 'foot' => 'On open orders'],
+            ],
             'orders' => AdvanceOrder::query()
                 ->with(['customer', 'metalType', 'purity', 'lines.metalType', 'lines.purity'])
                 ->when($show === 'open', fn ($query) => $query->whereIn('status', AdvanceOrder::OPEN))

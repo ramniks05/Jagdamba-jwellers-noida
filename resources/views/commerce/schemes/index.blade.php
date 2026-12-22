@@ -14,6 +14,7 @@
             @endcan
         </div>
     </div>
+    @include('commerce.partials.kpis')
     <div class="card">
         <div class="table-responsive">
             <table class="table mb-0">

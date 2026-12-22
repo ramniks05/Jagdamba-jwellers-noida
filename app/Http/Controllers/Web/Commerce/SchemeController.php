@@ -14,6 +14,7 @@ use App\Models\SchemeEnrollment;
 use App\Models\SchemeInstallment;
 use App\Services\Commerce\SchemeBenefit;
 use App\Services\Commerce\SchemeService;
+use App\Services\Commerce\ShopDashboard;
 use App\Services\Foundation\NumberFormatService;
 use App\Services\Foundation\SettingService;
 use App\Support\CompanyContext;
@@ -26,11 +27,19 @@ use Illuminate\View\View;
 
 class SchemeController extends Controller
 {
-    public function index(NumberFormatService $format, CompanyContext $context): View
+    public function index(NumberFormatService $format, CompanyContext $context, ShopDashboard $dashboard): View
     {
         $this->authorize('viewAny', GoldScheme::class);
+        $company = $context->company();
+        $due = $dashboard->installmentsDue(now()->timezone(config('app.timezone'))->toDateString(), 0);
 
         return view('commerce.schemes.index', [
+            'kpis' => [
+                ['label' => 'Running schemes', 'value' => GoldScheme::query()->where('is_active', true)->count(), 'icon' => 'piggy-bank', 'foot' => 'Open for new members'],
+                ['label' => 'Paying members', 'value' => SchemeEnrollment::query()->where('status', 'active')->count(), 'icon' => 'people', 'tone' => 'blue', 'foot' => 'Paying every month'],
+                ['label' => 'Collected', 'value' => $format->money((string) (SchemeInstallment::query()->whereNotNull('paid_at')->sum('amount') ?: '0'), $company), 'icon' => 'cash-stack', 'tone' => 'green', 'foot' => 'All months paid so far'],
+                ['label' => 'Due now', 'value' => $format->money($due['amount'], $company), 'icon' => 'calendar-check', 'tone' => $due['count'] > 0 ? 'red' : 'amber', 'foot' => $due['count'].' '.($due['count'] === 1 ? 'month' : 'months').' not paid yet'],
+            ],
             'schemes' => GoldScheme::query()
                 ->withCount(['enrollments', 'enrollments as paying_count' => fn ($query) => $query->where('status', 'active')])
                 ->orderByDesc('is_active')

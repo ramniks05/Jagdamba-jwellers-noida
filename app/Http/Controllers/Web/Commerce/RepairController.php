@@ -29,8 +29,17 @@ class RepairController extends Controller
     {
         $this->authorize('viewAny', RepairOrder::class);
         $show = in_array($request->query('show'), ['open', 'ready', 'delivered', 'cancelled', 'all'], true) ? (string) $request->query('show') : 'open';
+        $today = now()->timezone(config('app.timezone'))->toDateString();
+        $open = fn () => RepairOrder::query()->whereIn('status', RepairOrder::OPEN);
+        $late = $open()->where('status', '!=', 'ready')->whereDate('expected_on', '<', $today)->count();
 
         return view('commerce.repairs.index', [
+            'kpis' => [
+                ['label' => 'In shop', 'value' => $open()->count(), 'icon' => 'tools', 'foot' => 'Pieces with us'],
+                ['label' => 'Ready to deliver', 'value' => $open()->where('status', 'ready')->count(), 'icon' => 'check2-circle', 'tone' => 'green', 'foot' => 'Call the customer', 'url' => route('repairs.index', ['show' => 'ready'])],
+                ['label' => 'Late', 'value' => $late, 'icon' => 'alarm', 'tone' => $late > 0 ? 'red' : 'amber', 'foot' => 'Past the promised date'],
+                ['label' => 'Estimated charges', 'value' => $format->money((string) ($open()->sum('estimated_cost') ?: '0'), $context->company()), 'icon' => 'currency-rupee', 'tone' => 'blue', 'foot' => 'To collect on delivery'],
+            ],
             'repairs' => RepairOrder::query()
                 ->with('customer')
                 ->when($show === 'open', fn ($query) => $query->whereIn('status', RepairOrder::OPEN))

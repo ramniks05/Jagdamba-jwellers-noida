@@ -31,8 +31,18 @@ class OldGoldController extends Controller
     {
         $this->authorize('viewAny', OldGoldExchange::class);
         $search = trim((string) $request->query('search', ''));
+        $company = $context->company();
+        $monthStart = now()->timezone(config('app.timezone'))->startOfMonth()->toDateString();
+        $month = fn () => OldGoldExchange::query()->whereDate('exchanged_at', '>=', $monthStart);
+        $paid = (string) (Payment::query()->where('direction', 'out')->whereNotNull('old_gold_exchange_id')->whereDate('received_at', '>=', $monthStart)->sum('amount') ?: '0');
 
         return view('commerce.old-gold.index', [
+            'kpis' => [
+                ['label' => 'Exchanges', 'value' => $month()->count(), 'icon' => 'arrow-repeat', 'foot' => 'This month'],
+                ['label' => 'Weight taken', 'value' => $format->weight((string) ($month()->sum('net_weight') ?: '0'), $company), 'icon' => 'gem', 'tone' => 'amber', 'foot' => 'Net weight this month'],
+                ['label' => 'Old gold value', 'value' => $format->money((string) ($month()->sum('exchange_value') ?: '0'), $company), 'icon' => 'cash-stack', 'tone' => 'blue', 'foot' => 'This month'],
+                ['label' => 'Paid out', 'value' => $format->money($paid, $company), 'icon' => 'wallet2', 'tone' => 'green', 'foot' => 'To customers this month'],
+            ],
             'exchanges' => OldGoldExchange::query()
                 ->with(['customer', 'metalType', 'purity'])
                 ->withSum('payments', 'amount')
