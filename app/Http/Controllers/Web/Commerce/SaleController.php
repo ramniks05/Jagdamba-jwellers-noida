@@ -56,12 +56,18 @@ class SaleController extends Controller
         $to = $this->dateQuery($request->query('to'));
         $status = in_array($request->query('status'), ['paid', 'due'], true) ? (string) $request->query('status') : 'all';
         $orderSearch = trim((string) $request->query('order', ''));
+        $whatsapp = in_array($request->query('whatsapp'), ['sent', 'not-sent'], true) ? (string) $request->query('whatsapp') : 'all';
 
         $query = Sale::query()->with([
             'customer',
             'lines:id,sale_id,name,metal_name,purity_name',
             'advanceOrder:id,sale_id,number',
+            'whatsappMessages:id,sale_id,recipient,status,error,created_at',
         ]);
+        if ($whatsapp !== 'all') {
+            $method = $whatsapp === 'sent' ? 'whereHas' : 'whereDoesntHave';
+            $query->{$method}('whatsappMessages', fn ($messages) => $messages->where('status', '!=', 'failed'));
+        }
         if ($orderSearch !== '') {
             $query->whereHas('advanceOrder', function ($orders) use ($orderSearch): void {
                 $orders->where('number', 'like', '%'.$orderSearch.'%');
@@ -104,6 +110,7 @@ class SaleController extends Controller
             'from' => $from ?? '',
             'to' => $to ?? '',
             'status' => $status,
+            'whatsapp' => $whatsapp,
             'billCount' => $matched->count(),
             'billRange' => Sale::numberRange(clone $query),
             'billed' => $format->money((string) $billed, $company),
@@ -446,6 +453,7 @@ class SaleController extends Controller
             'shareUrl' => CustomerShare::whatsapp($sale->customer?->mobile, 'Your bill '.$sale->number.' from '.$data['company']->displayName().': '.$data['billLink']),
             'whatsappReady' => $whatsapp->configured(),
             'whatsappNumber' => CustomerShare::number($sale->customer?->mobile),
+            'whatsappBill' => $sale->load('whatsappMessages.user:id,name')->whatsappBill(),
         ]);
     }
 

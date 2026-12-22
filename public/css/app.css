@@ -1131,6 +1131,64 @@ details.card > summary {
     cursor: pointer;
 }
 
+.wa-status {
+    align-items: center;
+    border-radius: 999px;
+    display: inline-flex;
+    font-size: 0.78rem;
+    font-weight: 600;
+    gap: 0.3rem;
+    padding: 0.2rem 0.6rem;
+    white-space: nowrap;
+}
+
+.wa-sent {
+    background: #e3f6ea;
+    color: #13804a;
+}
+
+.wa-failed {
+    background: #fde8e8;
+    color: #b42318;
+}
+
+.wa-none {
+    background: #f1eee9;
+    color: #8a7d70;
+}
+
+.wa-note {
+    align-items: center;
+    background: #f6f3ee;
+    border: 1px solid var(--line);
+    border-radius: 0.6rem;
+    color: #6b5d50;
+    display: flex;
+    gap: 0.6rem;
+    margin-bottom: 1rem;
+    padding: 0.6rem 0.9rem;
+}
+
+.wa-note > i {
+    font-size: 1.15rem;
+}
+
+.wa-note-sent {
+    background: #e9f7ef;
+    border-color: #b7e2c8;
+    color: #13603a;
+}
+
+.wa-note-sent > i {
+    color: #1a9e55;
+}
+
+.wa-note-failed {
+    background: #fdecec;
+    border-color: #f3c2c2;
+    color: #9b1c1c;
+}
+
 @media (max-width: 700px) {
     .table > :not(caption) > * > * {
         padding: 0.65rem 0.7rem;

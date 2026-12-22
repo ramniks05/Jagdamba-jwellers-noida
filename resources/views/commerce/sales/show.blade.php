@@ -27,6 +27,22 @@
             <button class="btn btn-primary" type="button" onclick="window.print()">Print invoice</button>
         </div>
     </div>
+    @if ($whatsappBill && $whatsappBill->status !== 'failed')
+        <div class="wa-note wa-note-sent no-print">
+            <i class="bi bi-whatsapp"></i>
+            <span><strong>Bill {{ $whatsappBill->status === 'read' ? 'read by the customer' : 'sent on WhatsApp' }}</strong> to +{{ $whatsappBill->recipient }} on {{ $whatsappBill->created_at->timezone(config('app.timezone'))->format('d M Y, h:i A') }}{{ $whatsappBill->user ? ' by '.$whatsappBill->user->name : '' }}.</span>
+        </div>
+    @elseif ($whatsappBill)
+        <div class="wa-note wa-note-failed no-print">
+            <i class="bi bi-x-circle"></i>
+            <span><strong>WhatsApp sending failed</strong> on {{ $whatsappBill->created_at->timezone(config('app.timezone'))->format('d M Y, h:i A') }}. The bill has not reached the customer.</span>
+        </div>
+    @else
+        <div class="wa-note no-print">
+            <i class="bi bi-whatsapp"></i>
+            <span>Bill not sent on WhatsApp yet.</span>
+        </div>
+    @endif
     @if ($sale->isCancelled())
         <div class="alert alert-danger no-print" role="status">
             <strong>This invoice was cancelled.</strong>

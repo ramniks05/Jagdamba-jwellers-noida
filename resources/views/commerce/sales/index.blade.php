@@ -35,9 +35,17 @@
                     <option value="due" @selected($status === 'due')>Balance due</option>
                 </select>
             </div>
+            <div class="col-md-2">
+                <label class="form-label" for="bill-whatsapp">WhatsApp</label>
+                <select class="form-select" id="bill-whatsapp" name="whatsapp">
+                    <option value="all" @selected($whatsapp === 'all')>All bills</option>
+                    <option value="sent" @selected($whatsapp === 'sent')>Sent on WhatsApp</option>
+                    <option value="not-sent" @selected($whatsapp === 'not-sent')>Not sent</option>
+                </select>
+            </div>
             <div class="col-auto d-flex gap-2">
                 <button class="btn btn-outline-secondary" type="submit"><i class="bi bi-funnel"></i> Filter</button>
-                @if ($search !== '' || $orderSearch !== '' || $from !== '' || $to !== '' || $status !== 'all')
+                @if ($search !== '' || $orderSearch !== '' || $from !== '' || $to !== '' || $status !== 'all' || $whatsapp !== 'all')
                     <a class="btn btn-outline-secondary" href="{{ route('sales.index') }}">Clear</a>
                 @endif
             </div>
@@ -64,6 +72,7 @@
                         <th class="num">Paid</th>
                         <th class="num">Balance</th>
                         <th>Status</th>
+                        <th>WhatsApp</th>
                         <th></th>
                     </tr>
                 </thead>
@@ -90,10 +99,21 @@
                                     <span class="badge text-bg-success">Paid</span>
                                 @endif
                             </td>
+                            <td>
+                                @php($sent = $sale->whatsappBill())
+                                @if ($sent === null)
+                                    <span class="wa-status wa-none" title="Bill not sent on WhatsApp">Not sent</span>
+                                @elseif ($sent->status === 'failed')
+                                    <span class="wa-status wa-failed" title="{{ $sent->error }}"><i class="bi bi-x-circle"></i> Failed</span>
+                                @else
+                                    <span class="wa-status wa-sent" title="Sent to +{{ $sent->recipient }} on {{ $sent->created_at->timezone(config('app.timezone'))->format('d M Y, h:i A') }}"><i class="bi bi-whatsapp"></i> {{ $sent->status === 'read' ? 'Read' : 'Sent' }}</span>
+                                    <div class="small text-secondary">{{ $sent->created_at->timezone(config('app.timezone'))->format('d M, h:i A') }}</div>
+                                @endif
+                            </td>
                             <td class="text-end"><a href="{{ route('sales.show', $sale) }}">Invoice</a></td>
                         </tr>
                     @empty
-                        <tr><td colspan="10">No bills match this filter.</td></tr>
+                        <tr><td colspan="11">No bills match this filter.</td></tr>
                     @endforelse
                 </tbody>
             </table>

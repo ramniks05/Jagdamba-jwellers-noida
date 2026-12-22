@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Collection;
 
 #[Fillable([
     'company_id', 'branch_id', 'customer_id', 'stock_tray_id', 'number', 'status', 'sold_at', 'cancelled_at', 'cancelled_by_user_id', 'cancel_reason',
@@ -107,6 +108,18 @@ class Sale extends Model
         return $this->hasMany(SaleCharge::class)->orderBy('position')->orderBy('id');
     }
 
+    public function whatsappMessages(): HasMany
+    {
+        return $this->hasMany(WhatsappMessage::class)->latest('id');
+    }
+
+    public function whatsappBill(): ?WhatsappMessage
+    {
+        $messages = $this->whatsappMessages;
+
+        return $messages->first(fn (WhatsappMessage $message) => $message->status !== 'failed') ?? $messages->first();
+    }
+
     /**
      * "JJ/26-27/0003 to JJ/26-27/0007" for the posted bills in a query, in the same order the sales
      * tables use (oldest first). One number when the period has a single bill, '' when it has none.
@@ -127,9 +140,9 @@ class Sale extends Model
     /**
      * Charges for display. Empty (not an error) on a server that has not run the charges migration yet.
      *
-     * @return \Illuminate\Support\Collection<int, SaleCharge>
+     * @return Collection<int, SaleCharge>
      */
-    public function chargeLines(): \Illuminate\Support\Collection
+    public function chargeLines(): Collection
     {
         return SaleCharge::ready() ? $this->charges : collect();
     }

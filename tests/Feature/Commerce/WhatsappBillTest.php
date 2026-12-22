@@ -154,6 +154,26 @@ class WhatsappBillTest extends TestCase
             ->assertSessionHasErrors(['whatsapp' => 'WhatsApp did not send the bill: Invalid Token']);
     }
 
+    public function test_the_sales_list_and_invoice_show_whether_the_bill_went_on_whatsapp(): void
+    {
+        Http::fake(['graph.facebook.com/*' => Http::response(['messages' => [['id' => 'wamid.TEST4']]])]);
+        [$owner, $sale] = $this->sale('9876500000');
+
+        $this->actingAs($owner)->get(route('sales.index'))->assertOk()->assertSee('wa-status wa-none', false);
+        $this->actingAs($owner)->get(route('sales.show', $sale))->assertOk()->assertSee('Bill not sent on WhatsApp yet.');
+        $this->actingAs($owner)->get(route('sales.index', ['whatsapp' => 'sent']))->assertOk()->assertDontSee($sale->number);
+
+        $this->actingAs($owner)->post(route('sales.whatsapp.store', $sale), ['whatsapp_checked' => '1']);
+
+        $this->actingAs($owner)->get(route('sales.index'))->assertOk()->assertSee('wa-status wa-sent', false)->assertDontSee('wa-status wa-none', false);
+        $this->actingAs($owner)->get(route('sales.index', ['whatsapp' => 'sent']))->assertOk()->assertSee($sale->number);
+        $this->actingAs($owner)->get(route('sales.index', ['whatsapp' => 'not-sent']))->assertOk()->assertDontSee($sale->number);
+        $this->actingAs($owner)->get(route('sales.show', $sale))->assertOk()
+            ->assertSee('sent on WhatsApp')
+            ->assertSee('to +919876500000')
+            ->assertSee('by '.$owner->name);
+    }
+
     public function test_send_requires_confirming_the_number_is_on_whatsapp(): void
     {
         Http::fake();
