@@ -3,238 +3,163 @@
 namespace App\Http\Controllers\Web;
 
 use App\Enums\DocumentType;
-use App\Enums\ItemStatus;
-use App\Enums\PartyType;
 use App\Http\Controllers\Controller;
+use App\Models\AdvanceOrder;
 use App\Models\Branch;
-use App\Models\Customer;
 use App\Models\DocumentSequence;
 use App\Models\FinancialYear;
 use App\Models\GirviPledge;
 use App\Models\GoldScheme;
-use App\Models\Item;
-use App\Models\LedgerEntry;
 use App\Models\MetalRate;
-use App\Models\Payment;
+use App\Models\OldGoldExchange;
+use App\Models\Purchase;
 use App\Models\RepairOrder;
-use App\Models\Sale;
 use App\Models\SchemeEnrollment;
-use App\Models\SchemeInstallment;
+use App\Models\Supplier;
+use App\Services\Commerce\OldGoldStockService;
+use App\Services\Commerce\ShopDashboard;
 use App\Services\Foundation\DocumentNumberService;
 use App\Services\Foundation\NumberFormatService;
 use App\Services\Foundation\SettingService;
 use App\Support\CompanyContext;
 use App\Support\TenantScopeKey;
-use Brick\Math\BigDecimal;
+use Carbon\CarbonImmutable;
+use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class OverviewController extends Controller
 {
+    public const PERIODS = ['today' => 'Today', 'week' => 'This week', 'month' => 'This month', 'year' => 'This year'];
+
     public function index(
+        Request $request,
         CompanyContext $context,
         DocumentNumberService $numbers,
         NumberFormatService $format,
         SettingService $settings,
+        ShopDashboard $dashboard,
+        OldGoldStockService $oldGoldStock,
     ): View {
         $company = $context->company();
         $this->authorize('dashboard', $company);
+        $user = $request->user();
 
-        $branches = Branch::query()->visibleTo(auth()->user())->orderByDesc('is_head_office')->orderBy('name')->get();
+        $branches = Branch::query()->visibleTo($user)->orderByDesc('is_head_office')->orderBy('name')->get();
         $year = FinancialYear::query()->where('is_current', true)->first();
-        $invoice = DocumentSequence::query()
-            ->where('document_type', DocumentType::Invoice)
-            ->where('scope_key', TenantScopeKey::COMPANY)
-            ->first();
-
-        $invoicePreview = null;
-        $invoicePreviewError = null;
-
-        if ($invoice) {
-            try {
-                $invoicePreview = $numbers->preview($invoice);
-            } catch (ValidationException $exception) {
-                $invoicePreviewError = collect($exception->errors())->flatten()->first();
-            }
-        }
-
         $timezone = (string) $settings->get('datetime.timezone', $company);
-        $moment = now()->timezone($timezone);
-        $today = $moment->toDateString();
-        $money = fn (string $amount) => $format->money($amount, $company);
-        $canSales = auth()->user()->can('sales.view');
-        $canPurchase = auth()->user()->can('purchase.view');
-        $canRepairs = auth()->user()->can('viewAny', RepairOrder::class);
-        $collect = $canSales ? $this->moneyToCollect($money) : null;
-        $cashOut = ($canSales || $canPurchase) ? $this->cashOut($today, $canSales, $canPurchase, $money) : null;
-        $netSell = $canSales ? $this->netSell($today, $money) : null;
-        $openGirvi = $canSales
-            ? GirviPledge::query()->with('customer')->where('status', 'open')->orderByDesc('pledged_at')->limit(6)->get()
-            : collect();
-        $dueInstallments = auth()->user()->can('viewAny', GoldScheme::class)
-            ? SchemeInstallment::query()
-                ->with(['enrollment.customer', 'enrollment.scheme'])
-                ->whereNull('paid_at')
-                ->whereDate('due_on', '<=', $today)
-                ->orderBy('due_on')
-                ->limit(6)
-                ->get()
-            : collect();
+        $now = CarbonImmutable::now($timezone);
+        $today = $now->toDateString();
+        $period = array_key_exists((string) $request->query('period'), self::PERIODS) ? (string) $request->query('period') : 'today';
+        [$from, $previousFrom, $previousTo] = $this->range($period, $now, $year);
+
+        $can = [
+            'sales' => $user->can('sales.view'),
+            'purchase' => $user->can('viewAny', Purchase::class),
+            'stock' => $user->can('inventory.view'),
+            'oldGold' => $user->can('viewAny', OldGoldExchange::class),
+            'orders' => $user->can('viewAny', AdvanceOrder::class),
+            'repairs' => $user->can('viewAny', RepairOrder::class),
+            'girvi' => $user->can('viewAny', GirviPledge::class),
+            'schemes' => $user->can('viewAny', GoldScheme::class),
+            'suppliers' => $user->can('viewAny', Supplier::class),
+            'reports' => $user->can('reports.view'),
+            'rates' => $user->can('viewAny', MetalRate::class),
+        ];
+        $range = [$from->toDateString(), $today];
+        $sales = $can['sales'] ? $dashboard->sales(...$range) : null;
+        $previous = $can['sales'] ? $dashboard->sales($previousFrom->toDateString(), $previousTo->toDateString()) : null;
+        $monthly = $period === 'year';
+        $trendFrom = match ($period) {
+            'today', 'week' => $now->subDays(13),
+            default => $from,
+        };
 
         return view('foundation.overview', [
             'company' => $company,
             'branches' => $branches,
             'currentBranch' => $branches->firstWhere('is_head_office', true) ?? $branches->first(),
             'year' => $year,
-            'invoicePreview' => $invoicePreview,
-            'invoicePreviewError' => $invoicePreviewError,
-            'rateGroups' => $this->todayRates(),
-            'openGirvi' => $openGirvi,
-            'girviCount' => $canSales ? GirviPledge::query()->where('status', 'open')->count() : 0,
-            'girviPrincipal' => $canSales ? $money((string) (GirviPledge::query()->where('status', 'open')->sum('principal') ?: 0)) : null,
-            'schemeMembers' => auth()->user()->can('viewAny', GoldScheme::class)
-                ? SchemeEnrollment::query()->where('status', 'active')->count()
-                : null,
-            'dueInstallments' => $dueInstallments,
-            'dueCount' => auth()->user()->can('viewAny', GoldScheme::class)
-                ? SchemeInstallment::query()->whereNull('paid_at')->whereDate('due_on', '<=', $today)->count()
-                : 0,
-            'cashOut' => $cashOut['total'] ?? null,
-            'cashOutParts' => $cashOut['parts'] ?? [],
-            'netSell' => $netSell['total'] ?? null,
-            'netSellParts' => $netSell['parts'] ?? [],
-            'oldGoldCashIn' => $netSell['cash_in'] ?? null,
-            'collectTotal' => $collect['total'] ?? null,
-            'collectCount' => $collect['count'] ?? 0,
-            'collectRows' => $collect['rows'] ?? collect(),
-            'openRepairs' => $canRepairs
-                ? RepairOrder::query()->with('customer')->whereNotIn('status', ['delivered', 'cancelled'])->orderBy('expected_on')->limit(6)->get()
-                : collect(),
-            'repairCount' => $canRepairs
-                ? RepairOrder::query()->whereNotIn('status', ['delivered', 'cancelled'])->count()
-                : null,
+            'invoicePreview' => $this->invoicePreview($numbers),
+            'period' => $period,
+            'periods' => self::PERIODS,
+            'periodWord' => $period === 'today' ? 'today' : mb_strtolower(self::PERIODS[$period]),
+            'from' => $range[0],
             'today' => $today,
-            'availablePieces' => auth()->user()->can('inventory.view')
-                ? Item::query()->where('status', ItemStatus::Available)->count()
-                : null,
-            'todaySales' => $canSales
-                ? $money((string) (Sale::query()->whereDate('sold_at', $today)->sum('total') ?: 0))
-                : null,
-            'todayBills' => $canSales
-                ? Sale::query()->whereDate('sold_at', $today)->count()
-                : null,
-            'money' => $money,
+            'now' => $now,
+            'can' => $can,
+            'rateGroups' => $can['rates'] ? $this->todayRates() : collect(),
+            'sales' => $sales,
+            'salesChange' => $sales && $previous ? $this->change($sales['amount'], $previous['amount']) : null,
+            'netSell' => $can['sales'] ? $dashboard->netSell(...$range) : null,
+            'cashOut' => ($can['sales'] || $can['purchase']) ? $dashboard->cashOut(...$range) : null,
+            'received' => $can['sales'] ? $dashboard->received(...$range) : null,
+            'metalSold' => $can['sales'] ? $dashboard->metalSold(...$range) : collect(),
+            'topCategories' => $can['sales'] ? $dashboard->topCategories(...$range) : collect(),
+            'trend' => $can['sales'] ? $dashboard->trend($trendFrom->startOfDay(), $now->startOfDay(), $monthly) : collect(),
+            'trendMonthly' => $monthly,
+            'oldGold' => $can['oldGold'] ? $dashboard->oldGold(...$range) : null,
+            'purchases' => $can['purchase'] ? $dashboard->purchases(...$range) : null,
+            'stock' => $can['stock'] ? $dashboard->stock() : null,
+            'oldGoldStock' => $can['oldGold'] ? $oldGoldStock->balances()->filter(fn (array $row) => (float) $row['free'] > 0)->values() : collect(),
+            'collect' => $can['sales'] ? $dashboard->toCollect() : null,
+            'pay' => $can['suppliers'] ? $dashboard->toPay() : null,
+            'orders' => $can['orders'] ? $dashboard->orders($today) : null,
+            'repairs' => $can['repairs'] ? $dashboard->repairs($today) : null,
+            'installments' => $can['schemes'] ? $dashboard->installmentsDue($today) : null,
+            'schemeMembers' => $can['schemes'] ? SchemeEnrollment::query()->where('status', 'active')->count() : null,
+            'girvi' => $can['girvi'] ? [
+                'count' => GirviPledge::query()->where('status', 'open')->count(),
+                'principal' => (string) (GirviPledge::query()->where('status', 'open')->sum('principal') ?: '0'),
+                'grams' => (string) (GirviPledge::query()->where('status', 'open')->sum('net_weight') ?: '0'),
+            ] : null,
+            'recentBills' => $can['sales'] ? $dashboard->recentBills() : collect(),
+            'money' => fn (string $amount) => $format->money($amount, $company),
+            'weight' => fn (string $amount) => $format->weight($amount, $company),
             'timezone' => $timezone,
         ]);
     }
 
     /**
-     * @param  callable(string): string  $money
-     * @return array{total: string, count: int, rows: Collection<int, array{customer: Customer, balance: string}>}
+     * @return array{0: CarbonImmutable, 1: CarbonImmutable, 2: CarbonImmutable}
      */
-    private function moneyToCollect(callable $money): array
+    private function range(string $period, CarbonImmutable $now, ?FinancialYear $year): array
     {
-        $balances = LedgerEntry::query()
-            ->select('party_id')
-            ->selectRaw("sum(case when direction = 'debit' then amount else -amount end) as balance")
-            ->where('party_type', PartyType::Customer->value)
-            ->groupBy('party_id')
-            ->having('balance', '>', 0)
-            ->get();
-        $customers = Customer::query()->whereIn('id', $balances->pluck('party_id'))->get()->keyBy('id');
-        $rows = $balances->map(function ($row) use ($customers) {
-            $customer = $customers->get($row->party_id);
+        $today = $now->startOfDay();
 
-            return $customer ? ['customer' => $customer, 'amount' => (string) $row->balance] : null;
-        })->filter()->sort(fn (array $left, array $right) => BigDecimal::of($right['amount'])->compareTo($left['amount']))->values();
-        $total = $rows->reduce(fn (BigDecimal $carry, array $row) => $carry->plus($row['amount']), BigDecimal::zero());
+        return match ($period) {
+            'week' => [$today->startOfWeek(), $today->startOfWeek()->subWeek(), $today->subWeek()],
+            'month' => [$today->startOfMonth(), $today->subMonthNoOverflow()->startOfMonth(), $today->subMonthNoOverflow()],
+            'year' => (function () use ($today, $year) {
+                $start = $year?->start_date ? CarbonImmutable::parse($year->start_date)->startOfDay() : $today->startOfYear();
+                $start = $start->gt($today) ? $today->startOfYear() : $start;
 
-        return [
-            'total' => $money((string) $total),
-            'count' => $rows->count(),
-            'rows' => $rows->take(6)->map(fn (array $row) => [
-                'customer' => $row['customer'],
-                'balance' => $money($row['amount']),
-            ])->values(),
-        ];
+                return [$start, $start->subYear(), $today->subYear()];
+            })(),
+            default => [$today, $today->subDay(), $today->subDay()],
+        };
     }
 
-    /**
-     * @param  callable(string): string  $money
-     * @return array{total: string, detail: string, parts: array<int, string>}
-     */
-    private function cashOut(string $today, bool $canSales, bool $canPurchase, callable $money): array
+    private function change(string $current, string $previous): ?float
     {
-        $parts = [];
-        $total = BigDecimal::zero();
+        $before = (float) $previous;
 
-        if ($canPurchase) {
-            $purchases = $this->paidOut('purchase_id', $today);
-            $total = $total->plus($purchases);
-            $parts[] = 'Purchases '.$money($purchases);
+        return $before > 0 ? round(((float) $current - $before) * 100 / $before, 1) : null;
+    }
+
+    private function invoicePreview(DocumentNumberService $numbers): ?string
+    {
+        $invoice = DocumentSequence::query()
+            ->where('document_type', DocumentType::Invoice)
+            ->where('scope_key', TenantScopeKey::COMPANY)
+            ->first();
+
+        try {
+            return $invoice ? $numbers->preview($invoice) : null;
+        } catch (ValidationException) {
+            return null;
         }
-
-        if ($canSales) {
-            $oldGold = $this->paidOut('old_gold_exchange_id', $today);
-            $girvi = $this->paidOut('girvi_pledge_id', $today);
-            $total = $total->plus($oldGold)->plus($girvi);
-            $parts[] = 'Old gold '.$money($oldGold);
-            if (BigDecimal::of($girvi)->isPositive()) {
-                $parts[] = 'Girvi '.$money($girvi);
-            }
-        }
-
-        return [
-            'total' => $money((string) $total),
-            'detail' => implode(' · ', $parts),
-            'parts' => $parts,
-        ];
-    }
-
-    private function paidOut(string $column, string $today): string
-    {
-        return (string) (Payment::query()
-            ->where('direction', 'out')
-            ->whereNotNull($column)
-            ->whereDate('received_at', $today)
-            ->sum('amount') ?: 0);
-    }
-
-    /**
-     * Today's bill totals after money already paid out for old gold (cash refund) or taken as bill credit.
-     *
-     * @param  callable(string): string  $money
-     * @return array{total: string, parts: array<int, string>, cash_in: ?string}
-     */
-    private function netSell(string $today, callable $money): array
-    {
-        $sales = (string) (Sale::query()->whereDate('sold_at', $today)->sum('total') ?: 0);
-        $creditUsed = (string) (Sale::query()->whereDate('sold_at', $today)->sum('credit_amount') ?: 0);
-        $oldGoldRefunds = $this->paidOut('old_gold_exchange_id', $today);
-        $oldGoldCashIn = (string) (Payment::query()
-            ->where('direction', 'in')
-            ->whereNotNull('old_gold_movement_id')
-            ->whereDate('received_at', $today)
-            ->sum('amount') ?: 0);
-
-        $net = BigDecimal::of($sales)
-            ->minus($oldGoldRefunds)
-            ->minus($creditUsed);
-
-        $parts = [
-            'Bills '.$money($sales),
-            'Old gold paid '.$money($oldGoldRefunds),
-            'Credit used '.$money($creditUsed),
-        ];
-
-        return [
-            'total' => $money((string) $net),
-            'parts' => $parts,
-            'cash_in' => BigDecimal::of($oldGoldCashIn)->isPositive()
-                ? $money($oldGoldCashIn)
-                : null,
-        ];
     }
 
     /**
@@ -242,10 +167,6 @@ class OverviewController extends Controller
      */
     private function todayRates(): Collection
     {
-        if (! auth()->user()->can('viewAny', MetalRate::class)) {
-            return collect();
-        }
-
         return MetalRate::query()
             ->with(['metalType', 'purity'])
             ->inForce()

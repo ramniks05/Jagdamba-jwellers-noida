@@ -29,7 +29,7 @@
                     </div>
                 </div>
                 <nav class="sidebar-nav nav flex-column">
-                    <a class="nav-link {{ request()->routeIs('overview') ? 'active' : '' }}" href="{{ route('overview') }}"><i class="bi bi-grid-1x2"></i><span>Overview</span></a>
+                    <a class="nav-link {{ request()->routeIs('overview') ? 'active' : '' }}" href="{{ route('overview') }}"><i class="bi bi-grid-1x2"></i><span>Dashboard</span></a>
                     @can('create', App\Models\Sale::class)
                         <a class="nav-bill" href="{{ route('sales.create') }}"><i class="bi bi-plus-lg"></i><span>New bill</span></a>
                     @endcan
