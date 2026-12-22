@@ -3,83 +3,45 @@
 @section('title', 'Metal rates')
 
 @section('content')
-    <h1 class="page-title h3 mb-2">Metal rates</h1>
-    <p class="text-secondary">A new rate is added to the history. Bills keep the rate that was current when they were saved.</p>
-    <section class="rate-board mb-4">
-        <div class="rate-board-head">
-            <div>
-                <div class="rate-board-kicker">Rate board</div>
-                <h2>Gold and silver today</h2>
-                <p>Per gram, before GST. Type the 24K price and the other gold carats follow their fineness: 22K is 91.6, 18K is 75. Silver follows the 999 price. Platinum is entered by hand.</p>
-            </div>
-            <div class="rate-board-aside">
-                @if ($quote)
-                    <div class="rate-board-time">{{ \Illuminate\Support\Carbon::parse($quote->quotedAt)->timezone(config('app.timezone'))->format('d M Y, h:i A') }}</div>
-                @endif
-                @if ($canEnter)
-                    <form method="POST" action="{{ route('rates.market') }}">
-                        @csrf
-                        <button class="btn btn-outline-light btn-sm" type="submit">Refresh board</button>
-                    </form>
-                @endif
-            </div>
+    <h1 class="page-title h3 mb-3">Metal rates</h1>
+    <section class="card mb-4 today-rates">
+        <div class="today-rates-head">
+            <h2>Today's rates</h2>
+            <span>Per gram, before GST</span>
         </div>
-        @if ($quoteError)
-            <div class="rate-board-body">
-                <div class="alert alert-warning mb-0">{{ $quoteError }}</div>
-            </div>
-        @endif
-        @if ($quote)
-            <div class="spot-row">
-                <article class="spot-card spot-gold">
-                    <span>Gold</span>
-                    <strong>{{ $money($quote->goldPerGram) }}</strong>
-                    <em>999 fine · per gram</em>
-                </article>
-                <article class="spot-card spot-silver">
-                    <span>Silver</span>
-                    <strong>{{ $money($quote->silverPerGram) }}</strong>
-                    <em>999 fine · per gram</em>
-                </article>
-            </div>
-        @endif
-        @if ($canEnter && $suggestionGroups->isNotEmpty())
-            <form method="POST" action="{{ route('rates.market.store') }}" id="market-rates" data-reference="{{ config('metal-prices.reference_fineness') }}">
+        @if ($today->isEmpty())
+            <div class="card-body">No metal purities are set up yet. Add them in Metals.</div>
+        @else
+            <form method="POST" action="{{ route('rates.today') }}">
                 @csrf
-                @php
-                    $line = 0;
-                @endphp
-                @foreach ($suggestionGroups as $metal => $rows)
-                    <div class="purity-group">
-                        <h3>{{ $metal }}</h3>
-                        <div class="purity-grid">
+                <div class="today-rates-body">
+                    @foreach ($today as $metal => $rows)
+                        <div class="today-rate-metal">{{ $metal }}</div>
+                        <div class="today-rate-tiles">
                             @foreach ($rows as $row)
                                 @php
-                                    $submitted = collect(old('lines', []));
-                                    $previous = $submitted->first(fn ($item) => ($item['purity_uuid'] ?? null) === $row['purity']->uuid);
-                                    $rateValue = $previous['rate_per_gram'] ?? $row['rate'];
-                                    $checked = old('lines') === null ? $row['selected'] : $previous !== null;
+                                    $uuid = $row['purity']->uuid;
                                 @endphp
-                                <label class="purity-tile">
-                                    <span class="purity-top">
-                                        <span class="purity-name">{{ $row['purity']->name }}</span>
-                                        <input type="checkbox" name="lines[{{ $line }}][use]" value="1" @checked($checked) aria-label="Save {{ $metal }} {{ $row['purity']->name }}">
+                                <label class="today-rate-tile" for="rate-{{ $uuid }}">
+                                    <span class="today-rate-name">{{ $row['purity']->name }}</span>
+                                    <span class="today-rate-field">
+                                        <span class="today-rate-symbol">₹</span>
+                                        <input class="form-control @error('rates.'.$uuid) is-invalid @enderror" id="rate-{{ $uuid }}" name="rates[{{ $uuid }}]" value="{{ old('rates.'.$uuid) }}" inputmode="decimal" autocomplete="off" placeholder=" " @disabled(! $canEnter)>
                                     </span>
-                                    <input type="hidden" name="lines[{{ $line }}][purity_uuid]" value="{{ $row['purity']->uuid }}">
-                                    <input class="form-control purity-rate" name="lines[{{ $line }}][rate_per_gram]" value="{{ $rateValue }}" inputmode="decimal" data-code="{{ $row['purity']->code }}" data-metal="{{ $row['purity']->metalType?->code }}" data-fineness="{{ $row['purity']->fineness }}" aria-label="{{ $metal }} {{ $row['purity']->name }} rate per gram">
-                                    <span class="purity-unit">per gram</span>
+                                    @error('rates.'.$uuid)
+                                        <span class="invalid-feedback d-block">{{ $message }}</span>
+                                    @enderror
                                 </label>
-                                @php
-                                    $line++;
-                                @endphp
                             @endforeach
                         </div>
-                    </div>
-                @endforeach
-                <div class="rate-board-save">
-                    <button class="btn btn-primary" type="submit">Save shop rates</button>
-                    <span>Only the ticked purities are saved. Bills use a rate after it is saved.</span>
+                    @endforeach
                 </div>
+                @if ($canEnter)
+                    <div class="today-rates-foot">
+                        <span>Fill only the rates that changed. Empty boxes keep their current rate.</span>
+                        <button class="btn btn-primary" type="submit"><i class="bi bi-check-lg"></i> Save rates</button>
+                    </div>
+                @endif
             </form>
         @endif
     </section>
@@ -89,9 +51,10 @@
             $pickedPurity = old('purity_uuid', $counterPurity?->uuid);
             $pickedMetal = old('metal_uuid', $counterPurity?->metalType?->uuid);
         @endphp
-        <form class="card mb-4" method="POST" action="{{ route('rates.store') }}">
-            @csrf
-            <div class="card-body row">
+        <details class="card mb-4" @if ($errors->hasAny(['metal_uuid', 'purity_uuid', 'rate_per_gram', 'branch_uuid', 'effective_at', 'note'])) open @endif>
+            <summary class="card-body py-2 text-secondary">More options: rate for one branch or an earlier date</summary>
+            <form class="card-body row border-top" method="POST" action="{{ route('rates.store') }}">
+                @csrf
                 <div class="col-md-3 mb-3">
                     <label class="form-label" for="metal_uuid">Metal</label>
                     <select class="form-select" id="metal_uuid" name="metal_uuid" required>
@@ -122,7 +85,7 @@
                     </select>
                 </div>
                 <div class="col-md-2 mb-3">
-                    <label class="form-label" for="effective_at">Effective</label>
+                    <label class="form-label" for="effective_at">From</label>
                     <input class="form-control" id="effective_at" name="effective_at" type="datetime-local" value="{{ old('effective_at') }}">
                 </div>
                 <div class="col-md-4">
@@ -130,10 +93,10 @@
                 </div>
                 <input type="hidden" name="source" value="manual">
                 <div class="col-md-2">
-                    <button class="btn btn-primary" type="submit">Save rate</button>
+                    <button class="btn btn-outline-primary" type="submit">Save rate</button>
                 </div>
-            </div>
-        </form>
+            </form>
+        </details>
     @endif
     <ul class="nav nav-tabs mb-3">
         <li class="nav-item">
@@ -144,11 +107,10 @@
         </li>
     </ul>
     @if ($view === 'current')
-        <p class="text-secondary small">The last saved rate for each purity. Bills use these.</p>
         <div class="card">
             <div class="table-responsive">
                 <table class="table mb-0">
-                    <thead><tr><th>Metal</th><th>Rate / g</th><th>Branch</th><th>Saved for</th><th>Source</th><th>Note</th></tr></thead>
+                    <thead><tr><th>Metal</th><th>Rate / g</th><th>Branch</th><th>Saved for</th><th>Note</th></tr></thead>
                     <tbody>
                         @forelse ($current as $rate)
                             <tr>
@@ -156,11 +118,10 @@
                                 <td class="num"><strong>{{ $money((string) $rate->rate_per_gram) }}</strong></td>
                                 <td>{{ $rate->branch?->name ?: 'Whole shop' }}</td>
                                 <td>{{ $rate->effective_at->timezone(config('app.timezone'))->format('d M Y H:i') }}</td>
-                                <td>{{ $rate->source === 'market' ? 'Market' : 'Entered' }}</td>
                                 <td>{{ $rate->note }}</td>
                             </tr>
                         @empty
-                            <tr><td colspan="6">No rates yet. Enter today's rate before billing.</td></tr>
+                            <tr><td colspan="5">No rates yet. Enter today's rate before billing.</td></tr>
                         @endforelse
                     </tbody>
                 </table>
@@ -194,7 +155,7 @@
         <div class="card">
             <div class="table-responsive">
                 <table class="table mb-0">
-                    <thead><tr><th>Effective</th><th>Metal</th><th>Rate / g</th><th>Branch</th><th>Source</th><th>Note</th></tr></thead>
+                    <thead><tr><th>Effective</th><th>Metal</th><th>Rate / g</th><th>Branch</th><th>Note</th></tr></thead>
                     <tbody>
                         @forelse ($rates as $rate)
                             <tr>
@@ -202,11 +163,10 @@
                                 <td>{{ $rate->metalType?->name }} {{ $rate->purity?->name }}</td>
                                 <td class="num">{{ $money((string) $rate->rate_per_gram) }}</td>
                                 <td>{{ $rate->branch?->name ?: 'Whole shop' }}</td>
-                                <td>{{ $rate->source === 'market' ? 'Market' : 'Entered' }}</td>
                                 <td>{{ $rate->note }}</td>
                             </tr>
                         @empty
-                            <tr><td colspan="6">No rates match.</td></tr>
+                            <tr><td colspan="5">No rates match.</td></tr>
                         @endforelse
                     </tbody>
                 </table>
@@ -215,35 +175,3 @@
         <div class="mt-3">{{ $rates->links() }}</div>
     @endif
 @endsection
-
-@push('scripts')
-    <script>
-        const marketRates = document.getElementById('market-rates');
-        if (marketRates) {
-            const reference = Number(marketRates.dataset.reference || '0.999');
-            marketRates.addEventListener('input', (event) => {
-                const field = event.target;
-                if (!field.classList.contains('purity-rate')) return;
-                const metal = field.dataset.metal;
-                const baseCode = metal === 'GOLD' ? '24K' : (metal === 'SILVER' ? '999' : '');
-                if (field.dataset.code !== baseCode) return;
-                const base = Number(field.value);
-                if (!Number.isFinite(base) || base <= 0 || reference <= 0) return;
-                marketRates.querySelectorAll('.purity-rate').forEach((other) => {
-                    if (other === field || other.dataset.metal !== metal) return;
-                    const fineness = Number(other.dataset.fineness);
-                    if (!Number.isFinite(fineness) || fineness <= 0) return;
-                    other.value = halfUp(base * fineness / reference);
-                });
-            });
-        }
-
-        function halfUp(amount) {
-            const negative = amount < 0;
-            const scaled = Math.abs(amount) * 100;
-            const whole = Math.floor(scaled);
-            const rounded = scaled - whole >= 0.5 ? whole + 1 : whole;
-            return ((negative ? -rounded : rounded) / 100).toFixed(2);
-        }
-    </script>
-@endpush

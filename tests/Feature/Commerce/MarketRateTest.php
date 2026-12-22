@@ -6,7 +6,6 @@ use App\Models\MetalRate;
 use App\Models\Purity;
 use App\Support\CompanyContext;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -14,69 +13,58 @@ class MarketRateTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_the_owner_can_keep_or_change_the_market_price(): void
+    public function test_the_owner_types_todays_rates_and_only_changed_ones_are_saved(): void
     {
-        Cache::flush();
-        Http::fake([
-            '*' => Http::response([
-                'statusCode' => 200,
-                'data' => [
-                    'gold' => ['buy' => 15262.44, 'currency' => 'INR', 'unit' => 'gram'],
-                    'silver' => ['buy' => 228.28, 'currency' => 'INR', 'unit' => 'gram'],
-                    'timestamp' => '2026-10-07T13:55:00Z',
-                ],
-            ]),
-        ]);
-
+        Http::fake();
         $owner = $this->shopUser();
-
-        $this->actingAs($owner)->get(route('rates.index'))
-            ->assertOk()
-            ->assertSee('Gold and silver today')
-            ->assertSee('999 fine')
-            ->assertSee('value="15262.44"', false)
-            ->assertSee('value="13994.39"', false);
-
         app(CompanyContext::class)->set($owner->company);
         $purity22 = Purity::query()->where('code', '22K')->firstOrFail();
         $purity24 = Purity::query()->where('code', '24K')->firstOrFail();
+        $purity18 = Purity::query()->where('code', '18K')->firstOrFail();
 
-        $this->actingAs($owner)->post(route('rates.market.store'), [
-            'lines' => [
-                ['use' => '1', 'purity_uuid' => $purity22->uuid, 'rate_per_gram' => '14000'],
-                ['purity_uuid' => $purity24->uuid, 'rate_per_gram' => '15262.44'],
-            ],
-        ])->assertRedirect(route('rates.index'));
-
-        app(CompanyContext::class)->set($owner->company);
-        $saved = MetalRate::query()->get();
-        $this->assertCount(1, $saved);
-        $this->assertSame($purity22->id, $saved->first()->purity_id);
-        $this->assertSame('14000.00', (string) $saved->first()->rate_per_gram);
-        $this->assertSame('market', $saved->first()->source);
-    }
-
-    public function test_the_rate_page_stays_open_when_the_market_feed_is_down(): void
-    {
-        Cache::flush();
-        Http::fake([
-            '*' => Http::response([], 503),
-        ]);
-
-        $owner = $this->shopUser();
+        $this->actingAs($owner)->post(route('rates.today'), [
+            'rates' => [$purity24->uuid => '13000', $purity22->uuid => '11900'],
+        ])->assertRedirect(route('rates.index'))->assertSessionHas('status', '2 rates saved. New bills use them from now.');
 
         $this->actingAs($owner)->get(route('rates.index'))
             ->assertOk()
-            ->assertSee('could not be fetched')
-            ->assertSee('Type the 24K price')
-            ->assertSee('data-code="24K"', false)
-            ->assertSee('Save rate');
+            ->assertSee("Today's rates", false)
+            ->assertSee('name="rates['.$purity22->uuid.']" value=""', false)
+            ->assertDontSee('Last saved')
+            ->assertDontSee('Refresh board')
+            ->assertDontSee('type="checkbox"', false);
+
+        $this->actingAs($owner)->post(route('rates.today'), [
+            'rates' => [$purity24->uuid => '13000.00', $purity22->uuid => '12,050', $purity18->uuid => ''],
+        ])->assertSessionHas('status', '1 rate saved. New bills use them from now.');
+
+        $this->actingAs($owner)->post(route('rates.today'), [
+            'rates' => [$purity24->uuid => '13000', $purity22->uuid => '12050'],
+        ])->assertSessionHas('status', 'No rate was changed.');
+
+        app(CompanyContext::class)->set($owner->company);
+        $this->assertSame(3, MetalRate::query()->count());
+        $this->assertSame('12050.00', (string) MetalRate::query()->where('purity_id', $purity22->id)->latest('id')->first()->rate_per_gram);
+        $this->assertFalse(MetalRate::query()->where('purity_id', $purity18->id)->exists());
+        Http::assertNothingSent();
+    }
+
+    public function test_a_wrong_rate_is_shown_next_to_its_box_and_nothing_is_saved(): void
+    {
+        $owner = $this->shopUser();
+        app(CompanyContext::class)->set($owner->company);
+        $purity22 = Purity::query()->where('code', '22K')->firstOrFail();
+
+        $this->actingAs($owner)->from(route('rates.index'))->post(route('rates.today'), [
+            'rates' => [$purity22->uuid => 'abc'],
+        ])->assertSessionHasErrors('rates.'.$purity22->uuid);
+
+        app(CompanyContext::class)->set($owner->company);
+        $this->assertSame(0, MetalRate::query()->count());
     }
 
     public function test_the_page_shows_only_the_last_rate_and_history_can_be_filtered(): void
     {
-        Cache::flush();
-        Http::fake(['*' => Http::response([], 503)]);
         $owner = $this->shopUser();
         app(CompanyContext::class)->set($owner->company);
         $purity22 = Purity::query()->where('code', '22K')->firstOrFail();
@@ -101,7 +89,7 @@ class MarketRateTest extends TestCase
         $this->actingAs($owner)->get(route('rates.index', ['view' => 'history']))->assertOk()->assertSee('6,100.00')->assertSee('6,200.00')->assertSee('7,400.00');
         $this->actingAs($owner)->get(route('rates.index', ['view' => 'history', 'purity' => $purity24->uuid]))
             ->assertOk()->assertSee('7,400.00')->assertDontSee('6,100.00');
-        $this->actingAs($owner)->get(route('rates.index', ['view' => 'history', 'from' => '2026-10-05', 'to' => '2026-10-05']))
-            ->assertOk()->assertSee('6,200.00')->assertSee('7,400.00')->assertDontSee('6,100.00')->assertDontSee('6,300.00');
+        $dayOnly = $this->actingAs($owner)->get(route('rates.index', ['view' => 'history', 'from' => '2026-10-05', 'to' => '2026-10-05']))->assertOk()->viewData('rates');
+        $this->assertSame(['6200.00', '7400.00'], collect($dayOnly->items())->map(fn (MetalRate $rate) => (string) $rate->rate_per_gram)->sort()->values()->all());
     }
 }

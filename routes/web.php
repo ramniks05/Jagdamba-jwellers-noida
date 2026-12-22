@@ -129,9 +129,8 @@ Route::middleware(['auth', 'company.context'])->group(function () {
     Route::post('jewellery/qz/sign', [QzSigningController::class, 'sign'])->middleware('throttle:120,1')->name('labels.qz.sign');
 
     Route::get('rates', [RateController::class, 'index'])->name('rates.index');
-    Route::post('rates/market', [RateController::class, 'refresh'])->name('rates.market');
     Route::post('rates', [RateController::class, 'store'])->name('rates.store');
-    Route::post('rates/from-market', [RateController::class, 'storeMarket'])->name('rates.market.store');
+    Route::post('rates/today', [RateController::class, 'storeToday'])->name('rates.today');
 
     Route::resource('locations', LocationController::class)->except(['show', 'destroy']);
     Route::resource('trays', StockTrayController::class)->except(['show']);
