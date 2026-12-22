@@ -3,8 +3,7 @@
 @section('title', $title)
 
 @section('content')
-    <h1 class="page-title h3 mb-1">{{ $title }}</h1>
-    <p class="text-secondary mb-3">{{ $record->exists ? 'Changes show on new pieces and bills straight away.' : 'Give it a name and a short code you will recognise in lists.' }}</p>
+    <h1 class="page-title h3 mb-3">{{ $title }}</h1>
     <form method="POST" action="{{ $record->exists ? route($routeName.'.update', $record) : route($routeName.'.store') }}" autocomplete="off">
         @csrf
         @if ($record->exists)

@@ -72,7 +72,6 @@
                             @error('started_on')
                                 <div class="invalid-feedback">{{ $message }}</div>
                             @enderror
-                            <div class="form-text">Use an older date for a member who already started. Month dues follow this date.</div>
                         </div>
                         @php
                             $enrollStart = \Illuminate\Support\Carbon::parse(old('started_on', now()->toDateString()));
@@ -82,7 +81,6 @@
                             <div class="bill-row"><span>Last month due</span><span id="enroll-month-last">{{ $enrollStart->copy()->addMonths(max(0, $scheme->duration_months - 1))->format('d-m-Y') }}</span></div>
                             <div class="bill-row"><span>Each month</span><span>{{ $scheme->monthly_amount !== null ? $money((string) $scheme->monthly_amount) : 'Any amount' }}</span></div>
                         </div>
-                        <p class="small text-secondary mb-3">The passbook opens after enrolling. Collect month 1 there.</p>
                         <button class="btn btn-primary w-100 mt-auto" type="submit"><i class="bi bi-person-check"></i> Enroll member</button>
                     </div>
                 </div>

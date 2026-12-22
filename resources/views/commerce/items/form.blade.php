@@ -26,9 +26,7 @@
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
         <a href="{{ $item->exists ? route('items.show', $item) : ($ownJewellery ? route('purchases.index') : route('items.index')) }}"><i class="bi bi-arrow-left"></i> {{ $item->exists ? 'Back to '.$item->item_code : ($ownJewellery ? 'All own gold' : 'All pieces') }}</a>
     </div>
-    <h1 class="page-title h3 mb-1">{{ $item->exists ? 'Edit '.$item->name : ($ownJewellery ? 'Add own jewellery' : 'Add piece') }}</h1>
-    <p class="text-secondary mb-3">{{ $ownJewellery ? 'Same details as a piece. This jewellery stays off the stock page and is sold later by its item code.' : 'Weigh the piece and choose its making. The price on the right follows today’s rate, the same way the bill works it out.' }}</p>
-
+    <h1 class="page-title h3 mb-3">{{ $item->exists ? 'Edit '.$item->name : ($ownJewellery ? 'Add own jewellery' : 'Add piece') }}</h1>
     @if ($like ?? null)
         <div class="alert alert-light border">
             <i class="bi bi-copy"></i> Metal, purity, category and making are copied from <a href="{{ route('items.show', $like) }}">{{ $like->item_code }}</a>. Weigh the next piece.
@@ -86,9 +84,6 @@
                                 <input class="form-control text-uppercase" id="huid" name="huid" value="{{ old('huid', $item->huid) }}" maxlength="32" placeholder="6-character hallmark ID">
                             </div>
                         </div>
-                        @unless ($item->exists)
-                            <div class="form-text">The item code is the next free number. Change it if you print your own tags.</div>
-                        @endunless
                     </div>
                 </div>
 
@@ -128,7 +123,6 @@
                                     <input class="form-control" id="net-weight" readonly tabindex="-1" placeholder="0.000">
                                 </div>
                             </div>
-                            <div class="form-text">Net = gross less stones and other weight (thread, lac, wax). Making and the metal price are on the net weight.</div>
                         </div>
                         @if (! $item->exists && ($oldGoldFree ?? collect())->isNotEmpty())
                             @can('create', \App\Models\OldGoldExchange::class)
@@ -137,7 +131,6 @@
                                     <label class="form-check-label" for="from_old_gold">From old gold</label>
                                 </div>
                                 <div class="form-text">
-                                    Tick when this piece came in an old gold exchange and you are selling it as it is. Use the same metal and purity. Its weight stays in old gold stock, tagged as this piece, and leaves when the piece is sold.
                                     Free to tag:
                                     @foreach ($oldGoldFree as $row)
                                         <span class="text-nowrap">{{ $row['purity']->name }} {{ $row['metal']->name }} {{ $row['free'] }} g</span>@if (! $loop->last), @endif
@@ -209,7 +202,7 @@
                                     </div>
                                 @endforeach
                             </div>
-                            <div class="form-text" id="stone-empty" @if ($stoneRows !== []) hidden @endif>No stones. Use Add stone for diamonds, kundan or other stones. Carat rates use 1 g = 5 ct.</div>
+                            <div class="form-text" id="stone-empty" @if ($stoneRows !== []) hidden @endif>No stones.</div>
                         </div>
                     </div>
                 </div>
@@ -249,7 +242,6 @@
                                 </div>
                             </div>
                         </div>
-                        <div class="form-text">These are the piece’s usual charges. They can still be changed on the bill.</div>
                     </div>
                 </div>
 
@@ -309,11 +301,10 @@
                                 <label class="form-label" for="image">Photo</label>
                                 <input class="form-control" id="image" name="image" type="file" accept="image/*">
                                 @if ($item->image_path)
-                                    <div class="form-text">A photo is saved. Choose a new one only to replace it.</div>
+                                    <div class="form-text">Photo saved.</div>
                                 @endif
                             </div>
                         </div>
-                        <div class="form-text mt-2">Tag price is for your reference on weight tags. If <strong>MRP ₹</strong> is filled, the barcode tag prints that MRP instead of gross and net weight (same tag size). Bills still use the day’s rate unless you change the amount on the bill.</div>
                     </div>
                 </details>
             </div>

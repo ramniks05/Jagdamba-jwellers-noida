@@ -19,7 +19,6 @@
                     <input class="form-control @error('grams') is-invalid @enderror" id="grams" name="grams" value="{{ old('grams', $tray->exists ? rtrim(rtrim((string) $tray->grams, '0'), '.') : '') }}" inputmode="decimal" required>
                     @error('grams')<div class="invalid-feedback">{{ $message }}</div>@enderror
                     @if ($tray->exists)
-                        <div class="form-text">Saving changes the balance and is logged as an adjustment.</div>
                     @endif
                 </div>
                 <div class="col-md-4">

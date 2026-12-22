@@ -3,8 +3,7 @@
 @section('title', $design->exists ? 'Edit design' : 'Add design')
 
 @section('content')
-    <h1 class="page-title h3 mb-1">{{ $design->exists ? 'Edit design' : 'Add design' }}</h1>
-    <p class="text-secondary mb-3">Link the design to a collection and category so pieces made from it are easy to find.</p>
+    <h1 class="page-title h3 mb-3">{{ $design->exists ? 'Edit design' : 'Add design' }}</h1>
     <form method="POST" action="{{ $design->exists ? route('designs.update', $design) : route('designs.store') }}" autocomplete="off">
         @csrf
         @if ($design->exists)

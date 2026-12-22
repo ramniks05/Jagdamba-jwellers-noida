@@ -19,9 +19,7 @@
 
     <div class="card mb-3">
         <div class="card-body">
-            <h2 class="h6 mb-1">In hand</h2>
-            <p class="small text-secondary">Old gold bought from customers that is still with you. It comes in with every exchange. It goes out when you melt it, send it to a refiner, karigar or dealer, or sell a piece tagged from it. The old gold in hand also shows on Stock and purchase as old gold (cash purchase) and counts in its in hand.</p>
-            <p class="small text-secondary">To sell an old piece as it is, add it on Pieces → Add piece and tick “From old gold”. Its weight stays here as “Tagged as pieces” and leaves when the piece is sold on a bill. A sale return or cancelled bill puts it back. Only the free weight can be melted or sent out. Money received from a dealer or refiner is saved as cash in on Overview.</p>
+            <h2 class="h6 mb-3">In hand</h2>
             @if ($balances->isEmpty())
                 <p class="mb-0">No old gold in hand.</p>
             @else
@@ -60,8 +58,7 @@
     @if ($taggedPieces->isNotEmpty())
         <div class="card mb-3" id="tagged-pieces">
             <div class="card-body pb-0">
-                <h2 class="h6 mb-1">Tagged as pieces</h2>
-                <p class="small text-secondary">Pieces added with “From old gold” that are not sold yet. Their weight is still in old gold stock above. It leaves when the piece is sold on a bill, and shows in Movements as “Tagged piece sold on a bill”.</p>
+                <h2 class="h6 mb-3">Tagged as pieces</h2>
             </div>
             <div class="table-responsive">
                 <table class="table mb-0">
@@ -157,8 +154,7 @@
                                 <input class="form-control" id="melt-notes" name="notes" value="{{ $meltOld('notes') }}" maxlength="1000" placeholder="Challan no.">
                             </div>
                         </div>
-                        <p class="small text-secondary mt-2 mb-2">The old gold goes out and the metal you got back comes into old gold stock at its new purity, carrying the old gold’s cost plus the charges. The melting loss is worked out in pure gold and saved on both lines. Charges are saved as money paid out.</p>
-                        <p class="small mb-2" id="melt-loss"></p>
+                        <p class="small mt-2 mb-2" id="melt-loss"></p>
                         <button class="btn btn-primary" type="submit"><i class="bi bi-check-lg"></i> Save melting</button>
                     </form>
                 </div>
@@ -215,8 +211,7 @@
                                 <input class="form-control" id="send-date" name="moved_on" type="date" value="{{ $sendOld('moved_on', now()->toDateString()) }}" max="{{ now()->toDateString() }}" required>
                             </div>
                         </div>
-                        <p class="small text-secondary mt-2 mb-2">Use this when the old gold leaves and no metal comes back here (sold to a dealer, given to a karigar, weight correction). Fine weight fills in from the gross. Change it if it was tested differently.</p>
-                        <button class="btn btn-primary" type="submit"><i class="bi bi-check-lg"></i> Send out</button>
+                        <button class="btn btn-primary mt-2" type="submit"><i class="bi bi-check-lg"></i> Send out</button>
                     </form>
                 </div>
             </details>

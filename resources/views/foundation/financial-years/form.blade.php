@@ -31,14 +31,13 @@
                                 <label class="form-label" for="end_date">Ends on</label>
                                 <input class="form-control @error('end_date') is-invalid @enderror" id="end_date" name="end_date" type="date" value="{{ old('end_date', $end) }}" required>
                                 @error('end_date')<div class="invalid-feedback">{{ $message }}</div>@enderror
-                                <div class="form-text">Changing the start fills in the end, one year later.</div>
                             </div>
                             @include('masters.partials.field', ['name' => 'name', 'label' => 'Name', 'value' => $year->name, 'col' => 'col-md-6', 'maxlength' => 30, 'help' => 'For example 2026-27.'])
                         </div>
                         <div class="mt-4">
                             @if ($year->exists && $year->is_current)
                                 <input type="hidden" name="is_current" value="1">
-                                <p class="text-secondary mb-0"><span class="order-status is-ready">Current</span> New bills are numbered in this year.</p>
+                                <p class="text-secondary mb-0"><span class="order-status is-ready">Current</span></p>
                             @else
                                 <input type="hidden" name="is_current" value="0">
                                 <div class="form-check form-switch">

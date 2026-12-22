@@ -113,9 +113,7 @@
                     </div>
                     <div class="due-pay-actions">
                         <button class="btn btn-outline-primary" name="action" value="interest" type="submit" id="interest-button"><i class="bi bi-cash-coin"></i> Take interest only</button>
-                        <button class="btn btn-primary" name="action" value="release" type="submit" id="release-button"><i class="bi bi-unlock"></i> Release the gold</button>
-                        <span class="small text-secondary">Interest only keeps the gold in girvi and starts the month count again from today.</span>
-                    </div>
+                        <button class="btn btn-primary" name="action" value="release" type="submit" id="release-button"><i class="bi bi-unlock"></i> Release the gold</button>                    </div>
                 </div>
             </form>
         @endcan

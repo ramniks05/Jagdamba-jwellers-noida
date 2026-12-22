@@ -3,8 +3,7 @@
 @section('title', 'New girvi')
 
 @section('content')
-    <h1 class="page-title h3 mb-1">New girvi</h1>
-    <p class="text-secondary mb-3">Weigh every piece the customer leaves. Each piece keeps its own metal, karat and rate, and the loan is worked out on the total value.</p>
+    <h1 class="page-title h3 mb-3">New girvi</h1>
     <form method="POST" action="{{ route('girvi.store') }}" id="girvi-form" autocomplete="off">
         @csrf
         <input type="hidden" name="customer_uuid" id="customer-uuid" value="{{ old('customer_uuid') }}">
@@ -125,7 +124,6 @@
                                 <div class="bill-row bill-row-sub"><span>To release after 1 month</span><span id="sum-release">0.00</span></div>
                             </div>
                         </div>
-                        <p class="text-secondary small mb-0 mt-2">The loan is given in cash now. A part of a month is charged as one full month.</p>
                     </div>
                 </div>
                 <button class="btn btn-primary w-100" type="submit"><i class="bi bi-safe"></i> Save girvi and give loan</button>

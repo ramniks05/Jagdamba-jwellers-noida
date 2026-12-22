@@ -3,8 +3,7 @@
 @section('title', 'Take repair')
 
 @section('content')
-    <h1 class="page-title h3 mb-1">Take repair</h1>
-    <p class="text-secondary mb-3">Take in the customer’s jewellery for repair. Nothing is charged now. The charge is collected when the piece is delivered.</p>
+    <h1 class="page-title h3 mb-3">Take repair</h1>
     <form method="POST" action="{{ route('repairs.store') }}" id="repair-form" autocomplete="off">
         @csrf
         <input type="hidden" name="customer_uuid" id="customer-uuid" value="{{ old('customer_uuid') }}">

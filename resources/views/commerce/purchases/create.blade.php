@@ -18,8 +18,7 @@
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
         <a href="{{ route('purchases.index') }}"><i class="bi bi-arrow-left"></i> All own gold</a>
     </div>
-    <h1 class="page-title h3 mb-1">Add own jewellery</h1>
-    <p class="text-secondary mb-3">This is your own jewellery. No supplier is needed, and these pieces stay off the stock page.</p>
+    <h1 class="page-title h3 mb-3">Add own jewellery</h1>
 
     <form method="POST" action="{{ route('purchases.store') }}" id="purchase-form" autocomplete="off">
         @csrf
@@ -89,7 +88,6 @@
                                 </div>
                             </div>
                         </div>
-                        <div class="form-text">These charges are for a later customer bill. A single piece can still be changed under “Selling charges”.</div>
                     </div>
                 </div>
 
@@ -99,9 +97,6 @@
                         <button class="btn btn-outline-primary btn-sm" id="add-line" type="button"><i class="bi bi-plus-lg"></i> Add piece</button>
                     </div>
                     <div class="card-body" id="line-list"></div>
-                    <div class="card-body pt-0">
-                        <div class="form-text">“Add piece” copies the name, metal, rate and charges of the last piece, so weigh the next one and type its weight. Net = gross less stone and other weight.</div>
-                    </div>
                 </div>
             </div>
 

@@ -6,7 +6,6 @@ use App\Enums\LedgerDirection;
 use App\Enums\MetalStockKind;
 use App\Enums\PartyType;
 use App\Models\Branch;
-use App\Models\Customer;
 use App\Models\LedgerEntry;
 use App\Models\MetalStockMovement;
 use App\Models\MetalType;
@@ -42,7 +41,6 @@ class MetalStockTest extends TestCase
             ->assertSee('Add Purchase to stock')
             ->assertSee('Purchase')
             ->assertSee('value="purchase" selected', false)
-            ->assertSee('needs that supplier’s bill number')
             ->assertSee('Rate / g')
             ->assertSee('Others');
 

@@ -100,7 +100,6 @@
                         <summary><i class="bi bi-x-circle"></i> Cancel this repair</summary>
                         <form method="POST" action="{{ route('repairs.status', $repair) }}" class="mt-2" onsubmit="return confirm('Cancel repair {{ $repair->number }}? Give the piece back to the customer.')">
                             @csrf
-                            <p class="form-text mt-0">Use this when the customer takes the piece back without repair. Nothing is charged.@if ($repair->item) Our stock piece {{ $repair->item->item_code }} goes back to stock.@endif</p>
                             <button class="btn btn-outline-danger" name="status" value="cancelled" type="submit">Cancel repair</button>
                         </form>
                     </details>

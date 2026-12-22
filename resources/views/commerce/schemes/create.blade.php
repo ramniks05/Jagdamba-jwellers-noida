@@ -3,8 +3,7 @@
 @section('title', 'New scheme')
 
 @section('content')
-    <h1 class="page-title h3 mb-1">New scheme</h1>
-    <p class="text-secondary mb-3">The customer pays every month. At the end they get what they paid plus the shop bonus, credited for use on a bill.</p>
+    <h1 class="page-title h3 mb-3">New scheme</h1>
     <form method="POST" action="{{ route('schemes.store') }}" id="scheme-form" autocomplete="off">
         @csrf
         <input type="hidden" name="is_active" value="1">

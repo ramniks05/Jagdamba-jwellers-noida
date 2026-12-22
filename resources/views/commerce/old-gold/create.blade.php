@@ -3,8 +3,7 @@
 @section('title', 'Old gold exchange')
 
 @section('content')
-    <h1 class="page-title h3 mb-1">Old gold exchange</h1>
-    <p class="text-secondary mb-3">Weigh and test the customer’s old gold or silver. The value is worked out before you save. Pay it now, or keep it to the customer’s credit and take it off their next bill.</p>
+    <h1 class="page-title h3 mb-3">Old gold exchange</h1>
     <form method="POST" action="{{ route('old-gold.store') }}" id="exchange-form" autocomplete="off">
         @csrf
         <input type="hidden" name="customer_uuid" id="customer-uuid" value="{{ old('customer_uuid') }}">
@@ -75,7 +74,6 @@
                                     </div>
                                 </div>
                                 <div class="form-text" id="rate-note"></div>
-                                <div class="form-text">Loss % is the melting loss on the net weight. Less ₹ is any extra rupee cut, for example testing charges.</div>
                             </div>
                         </div>
                         <div class="weigh-section">
@@ -92,7 +90,6 @@
                             <label class="form-label mt-3" for="exchanged_on">Purchase date</label>
                             <input class="form-control @error('exchanged_on') is-invalid @enderror" id="exchanged_on" name="exchanged_on" type="date" value="{{ old('exchanged_on', now()->toDateString()) }}" max="{{ now()->toDateString() }}" required>
                             @error('exchanged_on')<div class="invalid-feedback">{{ $message }}</div>@enderror
-                            <div class="form-text">Change it to enter an old exchange on its real date. The voucher, customer account, payment and old gold stock use this date.</div>
                         </div>
                     </div>
                 </div>

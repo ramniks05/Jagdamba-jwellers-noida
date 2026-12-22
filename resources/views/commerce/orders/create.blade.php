@@ -11,8 +11,7 @@
             'processing' => 'Processing charge, no GST',
         ][$makingMode] ?? 'Making inside jewellery GST';
     @endphp
-    <h1 class="page-title h3 mb-1">New order</h1>
-    <p class="text-secondary mb-3">Book the pieces the customer wants made — one or many items in one order. Today’s rate is locked on the order and the final bill uses the actual weight at that rate.</p>
+    <h1 class="page-title h3 mb-3">New order</h1>
     <form method="POST" action="{{ route('orders.store') }}" id="order-form" autocomplete="off">
         @csrf
         <input type="hidden" name="customer_uuid" id="customer-uuid" value="{{ old('customer_uuid') }}">
@@ -93,7 +92,6 @@
                             <div class="bill-row"><span>Advance now</span><span id="sum-advance">− 0.00</span></div>
                             <div class="bill-grand"><span>Balance at delivery (about)</span><strong id="sum-balance">0.00</strong></div>
                         </div>
-                        <p class="text-secondary small mb-0 mt-2">Only an estimate. The bill on delivery starts from this rate and can still be changed.</p>
                     </div>
                 </div>
                 <div class="card mb-3">

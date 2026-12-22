@@ -153,17 +153,12 @@
                         </tbody>
                     </table>
                 </div>
-                <div class="card-body small text-secondary">
-                    “Bill” is the piece’s amount on the supplier bill. “Cost” is its share of the bill total after discount and GST, and is saved as the piece’s cost price.
-                </div>
                 @if ($canSendBack)
                     @can('create', App\Models\Purchase::class)
                         <div class="card-body border-top no-print">
                             <form method="POST" action="{{ route('purchases.return', $purchase) }}" id="send-back-form" class="d-flex flex-wrap align-items-center gap-2">
                                 @csrf
-                                <button class="btn btn-outline-danger" type="submit"><i class="bi bi-box-arrow-left"></i> Send ticked pieces back</button>
-                                <span class="small text-secondary">They go out of stock and their cost comes off what you owe the supplier.</span>
-                            </form>
+                                <button class="btn btn-outline-danger" type="submit"><i class="bi bi-box-arrow-left"></i> Send ticked pieces back</button>                            </form>
                         </div>
                     @endcan
                 @endif

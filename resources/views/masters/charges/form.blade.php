@@ -3,8 +3,7 @@
 @section('title', 'Edit calculation method')
 
 @section('content')
-    <h1 class="page-title h3 mb-1">{{ $method->applies_to->label() }}: {{ $method->name }}</h1>
-    <p class="text-secondary mb-3">The name is what the counter sees. The calculation stays {{ $method->code }}.</p>
+    <h1 class="page-title h3 mb-3">{{ $method->applies_to->label() }}: {{ $method->name }}</h1>
     <form method="POST" action="{{ route('charge-methods.update', $method) }}" autocomplete="off">
         @csrf
         @method('PUT')

@@ -52,7 +52,7 @@
                         <div class="mt-4">
                             @if ($branch->exists && $branch->is_head_office)
                                 <input type="hidden" name="is_head_office" value="1">
-                                <p class="text-secondary mb-0"><span class="order-status is-ready">Head office</span> To move the head office, open another branch and switch it on there.</p>
+                                <p class="text-secondary mb-0"><span class="order-status is-ready">Head office</span></p>
                             @else
                                 <input type="hidden" name="is_head_office" value="0">
                                 <div class="form-check form-switch">

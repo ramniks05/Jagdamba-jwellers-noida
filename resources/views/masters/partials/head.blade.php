@@ -1,8 +1,8 @@
-<div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
     <div>
-        <h1 class="page-title h3 mb-1">{{ $title }}</h1>
-        @if (! empty($intro))
-            <p class="text-secondary mb-0">{{ $intro }}</p>
+        <h1 class="page-title h3 mb-0">{{ $title }}</h1>
+        @if (! empty($meta))
+            <div class="text-secondary small">{{ $meta }}</div>
         @endif
     </div>
     @if (! empty($actions))

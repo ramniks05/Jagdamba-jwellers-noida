@@ -3,8 +3,7 @@
 @section('title', $grade->exists ? 'Edit stone grade' : 'Add stone grade')
 
 @section('content')
-    <h1 class="page-title h3 mb-1">{{ $grade->exists ? 'Edit stone grade' : 'Add stone grade' }}</h1>
-    <p class="text-secondary mb-3">A grade belongs to one kind, such as cut Excellent or clarity VS1.</p>
+    <h1 class="page-title h3 mb-3">{{ $grade->exists ? 'Edit stone grade' : 'Add stone grade' }}</h1>
     <form method="POST" action="{{ $grade->exists ? route('stone-grades.update', $grade) : route('stone-grades.store') }}" autocomplete="off">
         @csrf
         @if ($grade->exists)

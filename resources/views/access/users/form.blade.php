@@ -5,7 +5,7 @@
 @section('content')
     @include('masters.partials.head', [
         'title' => $user->exists ? ($canSave ? 'Edit '.$user->name : $user->name) : 'Add user',
-        'intro' => $canSave ? 'Login details, what they can do, and which branches they work at.' : 'You can see this user. Only an owner or manager can change it.',
+        'meta' => $canSave ? null : 'View only',
     ])
     <form method="POST" action="{{ $user->exists ? route('users.update', $user) : route('users.store') }}">
         @csrf
@@ -37,7 +37,6 @@
                                 <input class="form-check-input" id="is_active" name="is_active" type="checkbox" role="switch" value="1" @checked(filter_var(old('is_active', $user->is_active ?? true), FILTER_VALIDATE_BOOLEAN)) @disabled(! $canSave)>
                                 <label class="form-check-label" for="is_active">Can log in</label>
                             </div>
-                            <div class="form-text">Switch off when someone leaves. Their bills and history stay.</div>
                         </div>
                     </div>
                 </div>
@@ -64,7 +63,7 @@
                 <div class="card">
                     <div class="card-body">
                         <div class="weigh-section-title"><i class="bi bi-diagram-3"></i> Branches</div>
-                        <div class="form-text mt-0 mb-2">Leave all unticked to allow every branch.</div>
+                        <div class="form-text mt-0 mb-2">None ticked = all branches.</div>
                         @error('branches')<div class="text-danger small mb-2">{{ $message }}</div>@enderror
                         @foreach ($branches as $branch)
                             <div class="form-check">

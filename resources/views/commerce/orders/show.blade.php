@@ -97,7 +97,6 @@
                             <div class="due-pay-head mb-3">
                                 <div>
                                     <div class="stat-label">Advance receipts</div>
-                                    <div class="text-secondary small">Each part of the advance has its own date, amount, and reference. Edit a row or add another payment.</div>
                                 </div>
                             </div>
                             @forelse ($advanceIns as $payment)
@@ -182,11 +181,9 @@
                             @if ($order->status === 'booked')
                                 <form method="POST" action="{{ route('orders.ready', $order) }}">
                                     @csrf
-                                    <p class="small text-secondary mb-2">When the piece comes back from the karigar, mark it ready and call the customer.</p>
                                     <button class="btn btn-outline-primary w-100" type="submit"><i class="bi bi-check2-circle"></i> Mark ready</button>
                                 </form>
                             @else
-                                <p class="small text-secondary mb-2">The piece is ready. Add it to stock with its actual weight, then make the bill.</p>
                                 @can('create', App\Models\Sale::class)
                                     <a class="btn btn-outline-primary w-100" href="{{ route('sales.create', ['order' => $order->uuid]) }}"><i class="bi bi-receipt"></i> Make the bill</a>
                                 @endcan
@@ -209,7 +206,7 @@
                                             </select>
                                         </div>
                                     </div>
-                                    <div class="form-text">Advance held {{ $money($held) }}. Whatever you do not refund stays on the customer’s account for the next bill.</div>
+                                    <div class="form-text">Advance held {{ $money($held) }}.</div>
                                     <button class="btn btn-outline-danger w-100 mt-2" type="submit">Cancel order</button>
                                 </form>
                             </details>

@@ -68,7 +68,6 @@
                                         <option value="{{ $number }}" @selected((int) old('fy_start_month', $company->fy_start_month) === $number)>{{ $label }}</option>
                                     @endforeach
                                 </select>
-                                <div class="form-text">Used when the next year is suggested.</div>
                             </div>
                         </div>
                     </div>
@@ -99,12 +98,10 @@
                                 <input class="form-check-input" type="checkbox" role="switch" id="remove_logo" name="remove_logo" value="1">
                                 <label class="form-check-label" for="remove_logo">Remove this logo</label>
                             </div>
-                        @else
-                            <div class="form-text mb-2">The JD mark is used until you upload your own logo.</div>
                         @endif
                         <input class="form-control @error('logo') is-invalid @enderror" id="logo" name="logo" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" aria-label="Upload logo">
                         @error('logo')<div class="invalid-feedback">{{ $message }}</div>@enderror
-                        <div class="form-text">JPEG, PNG or WebP, up to 2 MB. Printed when “Show the shop logo” is on in <a href="{{ route('settings.edit') }}">Settings</a>.</div>
+                        <div class="form-text">JPEG, PNG or WebP, up to 2 MB.</div>
                     </div>
                 </div>
 
@@ -117,8 +114,6 @@
                                 <input class="form-check-input" type="checkbox" role="switch" id="remove_signature" name="remove_signature" value="1">
                                 <label class="form-check-label" for="remove_signature">Remove this signature</label>
                             </div>
-                        @else
-                            <div class="form-text mb-2">This is a sample signature. Upload your own to replace it.</div>
                         @endif
                         <button class="btn btn-outline-secondary" id="signature-open" type="button"><i class="bi bi-upload"></i> Choose signature</button>
                         <input class="d-none" id="signature" name="signature" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp">
@@ -128,10 +123,9 @@
                             </div>
                             <label class="form-label mt-2 mb-1" for="signature-zoom">Fit the signature</label>
                             <input class="form-range" id="signature-zoom" type="range" min="1" max="4" step="0.01" value="1">
-                            <div class="form-text">Drag the picture and move the slider so the signature fills the box. A cropped JPEG or PNG is fine.</div>
                         </div>
                         <div class="alert alert-danger py-2 px-3 mt-2 {{ $errors->has('signature') ? '' : 'd-none' }}" id="signature-error" role="alert">{{ $errors->first('signature') }}</div>
-                        <div class="form-text mt-2" id="signature-picked">JPEG, PNG or WebP, up to 2 MB. A photo on white paper has the paper removed. A picture you already cropped is used as the signature.</div>
+                        <div class="form-text mt-2" id="signature-picked">JPEG, PNG or WebP, up to 2 MB.</div>
                     </div>
                 </div>
 
@@ -170,7 +164,7 @@
                 showPicked(this, document.getElementById('logo-preview'));
             });
             const signatureError = document.getElementById('signature-error');
-            const signatureHint = 'JPEG, PNG or WebP, up to 2 MB. A photo on white paper has the paper removed. A picture you already cropped is used as the signature.';
+            const signatureHint = 'JPEG, PNG or WebP, up to 2 MB.';
             const frame = document.getElementById('signature-frame');
             const move = document.getElementById('signature-move');
             const zoom = document.getElementById('signature-zoom');

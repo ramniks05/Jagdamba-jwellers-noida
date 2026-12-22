@@ -5,7 +5,7 @@
 @section('content')
     @include('masters.partials.head', [
         'title' => 'Suppliers',
-        'intro' => 'Karigars and wholesalers you buy from. Weight and amount are the gram stock purchased from each one. You still owe '.$money($owedTotal).'.',
+        'meta' => 'You owe '.$money($owedTotal),
         'actions' => array_values(array_filter([
             auth()->user()->can('viewAny', App\Models\Purchase::class) ? ['url' => route('purchases.index'), 'label' => 'Own gold', 'icon' => 'gem'] : null,
             auth()->user()->can('create', App\Models\Supplier::class) ? ['url' => route('suppliers.create'), 'label' => 'Add supplier', 'icon' => 'plus-lg', 'primary' => true] : null,

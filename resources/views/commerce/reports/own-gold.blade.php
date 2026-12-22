@@ -3,8 +3,7 @@
 @section('title', 'Own gold report')
 
 @section('content')
-    <h1 class="page-title h3 mb-1">Own gold report</h1>
-    <p class="text-secondary mb-3">Pieces marked Own on a bill. They are not in stock, and a bill for them does not change the main stock.</p>
+    <h1 class="page-title h3 mb-3">Own gold report</h1>
     <div class="table-responsive">
         <table class="table mb-0">
             <thead>

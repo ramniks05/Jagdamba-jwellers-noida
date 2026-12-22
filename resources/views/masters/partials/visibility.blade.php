@@ -7,7 +7,6 @@
             @error('sort_order')
                 <div class="invalid-feedback">{{ $message }}</div>
             @enderror
-            <div class="form-text">Lower numbers come first.</div>
         </div>
         <div class="col-md-8">
             <input type="hidden" name="is_active" value="0">
@@ -15,7 +14,6 @@
                 <input class="form-check-input" id="is_active" name="is_active" type="checkbox" role="switch" value="1" @checked(filter_var(old('is_active', $record->is_active ?? true), FILTER_VALIDATE_BOOLEAN))>
                 <label class="form-check-label" for="is_active">Active</label>
             </div>
-            <div class="form-text">{{ $hint ?? 'Hidden '.$noun.'s stay on old pieces and bills and are left out of new ones.' }}</div>
         </div>
     </div>
 </div>

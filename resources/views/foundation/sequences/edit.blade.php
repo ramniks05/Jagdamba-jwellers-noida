@@ -41,7 +41,7 @@
                                 @error('next_number')<div class="invalid-feedback">{{ $message }}</div>@enderror
                             </div>
                             <div class="col-md-8 form-text mt-md-5">
-                                Last issued: <strong>{{ $sequence->last_issued_number ?: 'none yet' }}</strong>. Once numbers are issued this can only move forward, so no number is ever repeated.
+                                Last issued: <strong>{{ $sequence->last_issued_number ?: 'none yet' }}</strong>
                             </div>
                         </div>
                         <div class="mt-4">
@@ -50,7 +50,6 @@
                                 <input class="form-check-input" type="checkbox" role="switch" id="is_active" name="is_active" value="1" @checked(filter_var(old('is_active', $sequence->is_active), FILTER_VALIDATE_BOOLEAN))>
                                 <label class="form-check-label" for="is_active">Series is on</label>
                             </div>
-                            <div class="form-text">When it is off, this document cannot be saved until a series is switched on.</div>
                         </div>
                     </div>
                 </div>
@@ -61,7 +60,7 @@
                     <div class="card-body">
                         <div class="weigh-section-title"><i class="bi bi-eye"></i> Next number will look like</div>
                         <div class="sequence-sample" id="sequence-sample" aria-live="polite">{{ $preview ?: '—' }}</div>
-                        <div class="form-text mt-2" id="sequence-note">Updates as you type.</div>
+                        <div class="form-text mt-2" id="sequence-note"></div>
                     </div>
                 </div>
             </div>
@@ -82,7 +81,7 @@
                 const number = String(Math.max(1, parseInt(v('next_number'), 10) || 1)).padStart(padding, '0');
                 const parts = [v('prefix').toUpperCase()];
                 const note = document.getElementById('sequence-note');
-                note.textContent = 'Updates as you type.';
+                note.textContent = '';
                 if (policy !== 'never') {
                     if (tokens[policy]) {
                         parts.push(tokens[policy]);

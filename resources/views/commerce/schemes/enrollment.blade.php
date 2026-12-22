@@ -144,7 +144,6 @@
                     <div class="due-pay-head mb-0">
                         <div>
                             <div class="stat-label">Every month is paid</div>
-                            <div class="text-secondary small">Maturing credits this amount to the customer’s account. Then use Make the bill to take jewellery against that credit.</div>
                         </div>
                         <div class="d-flex align-items-center gap-3">
                             <div class="due-pay-amount">{{ $money($closing ?? $collected) }}</div>
@@ -268,9 +267,6 @@
                         @endforeach
                     </tbody>
                 </table>
-            </div>
-            <div class="card-body small text-secondary">
-                Months are paid in order: the next month opens when the one before it is paid. A paid month can have its date, paid by and reference corrected here; the receipt changes with it. The amount of a paid month can change only while the scheme is open, and only for a scheme with a changing monthly amount. A month paid by mistake can be reversed while the scheme is open: its receipt is removed and the month is due again. A member added by mistake can be removed once no month is paid.
             </div>
         </div>
     @endcan

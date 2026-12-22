@@ -41,7 +41,6 @@
                 @endphp
                 <div class="border rounded p-3 mb-4">
                     <h2 class="h6">Your details</h2>
-                    <p class="small text-secondary">If these are correct, leave them. Change anything that is wrong and send it to the shop.</p>
                     <form method="POST" action="{{ route('customer-form.store', $company) }}">
                         @csrf
                         <input type="hidden" name="intent" value="confirm">

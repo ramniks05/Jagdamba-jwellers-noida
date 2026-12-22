@@ -48,7 +48,6 @@
                             @include('foundation.settings.field', $field('invoice.terms', ['col' => 'col-md-7', 'label' => 'Terms printed on the bill', 'rows' => 4]))
                             @include('foundation.settings.field', $field('invoice.footer_note', ['col' => 'col-md-5', 'label' => 'Footer line', 'rows' => 4]))
                         </div>
-                        <div class="form-text mt-2">The logo, signature, GSTIN and address come from the <a href="{{ route('company.edit') }}">shop profile</a>.</div>
                     </div>
                 </div>
 
@@ -101,7 +100,6 @@
                             <div class="bill-row"><span>Weight</span><strong class="num" id="preview-weight">{{ $weightPreview }}</strong></div>
                             <div class="bill-row"><span>Date and time</span><strong class="num" id="preview-date">{{ $datePreview }}</strong></div>
                         </div>
-                        <div class="form-text mt-2">Changes show here as you type. They apply after you save.</div>
                     </div>
                 </div>
                 @if ($canManage)

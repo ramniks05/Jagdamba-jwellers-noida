@@ -35,7 +35,6 @@
         <div>
             <a href="{{ route('orders.show', $order) }}"><i class="bi bi-arrow-left"></i> Order {{ $order->number }}</a>
             <h1 class="page-title h3 mb-0 mt-1">Edit order</h1>
-            <p class="text-secondary small mb-0">Change the items (add, remove, rename), weights, locked rates, order date, or delivery date. Edit each advance receipt on the order page.</p>
         </div>
     </div>
     <form method="POST" action="{{ route('orders.update', $order) }}" id="order-form" autocomplete="off">
@@ -144,10 +143,9 @@
                                         @if ($payment->reference) · {{ $payment->reference }}@endif
                                     </div>
                                 @endforeach
-                                <div class="form-text"><a href="{{ route('orders.show', $order) }}">Open the order</a> to edit date, amount, or reference on each receipt.</div>
+                                <a class="small" href="{{ route('orders.show', $order) }}">Edit receipts</a>
                             </div>
                         @endif
-                        <p class="text-secondary small mb-0 mt-2">Reprint the booking slip after you save if the customer needs an updated copy.</p>
                     </div>
                 </div>
                 <div class="card mb-3">

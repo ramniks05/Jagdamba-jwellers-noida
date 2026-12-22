@@ -97,7 +97,6 @@
                         </div>
                         <button class="btn btn-primary" type="submit"><i class="bi bi-cash-coin"></i> Receive payment</button>
                     </div>
-                    <div class="form-text">Change the amount if the customer pays only part of the due. Paid on is the day the money was received — not today if you are catching up.</div>
                 </div>
             </form>
         @endcan
@@ -110,7 +109,6 @@
                 <form method="POST" action="{{ route('sales.returns.store', $sale) }}">
                     @csrf
                     <div class="card-body">
-                        <p class="text-secondary">Use this only when the customer brings a piece back. It is not printed on the invoice.</p>
                         @foreach ($sale->lines as $line)
                             @if (! $returned->contains($line->id))
                                 <div class="form-check">
@@ -155,7 +153,7 @@
                                     <div class="invalid-feedback">{{ $message }}</div>
                                 @enderror
                                 @if (! $errors->has('reason'))
-                                    <div class="form-text">At least 10 characters — this reason is saved on the invoice.</div>
+                                    <div class="form-text">At least 10 characters.</div>
                                 @endif
                             </div>
                             <div class="modal-footer">
@@ -189,7 +187,6 @@
                         <div class="modal-body">
                             <p class="mb-2">Send <strong>{{ $sale->number }}</strong> to:</p>
                             <p class="fs-5 mb-3"><strong>+{{ $whatsappNumber }}</strong></p>
-                            <p class="text-secondary small mb-3">First check that this number is on WhatsApp. If it is not, the bill will not be delivered.</p>
                             <a class="btn btn-outline-success w-100 mb-3" href="https://wa.me/{{ $whatsappNumber }}" target="_blank" rel="noopener" id="whatsapp-check-link">
                                 <i class="bi bi-box-arrow-up-right"></i> Check number on WhatsApp
                             </a>

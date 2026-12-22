@@ -35,7 +35,4 @@
     @error('settings.'.$index.'.value')
         <div class="invalid-feedback d-block">{{ $message }}</div>
     @enderror
-    @if (! empty($help ?? $field['help']))
-        <div class="form-text">{{ $help ?? $field['help'] }}</div>
-    @endif
 </div>

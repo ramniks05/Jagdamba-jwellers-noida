@@ -16,9 +16,7 @@
 @endphp
 <div class="weigh-section">
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-        <div class="weigh-section-title mb-0">Items</div>
-        <span class="small text-secondary">Add every piece the customer wants in this order (e.g. ring, chain, bangles). Each item has its own metal, purity and weight.</span>
-    </div>
+        <div class="weigh-section-title mb-0">Items</div>    </div>
     <div id="order-lines" class="d-flex flex-column gap-2">
         @foreach ($lineRows as $index => $line)
             @include('commerce.orders.partials.metal-line-row', [

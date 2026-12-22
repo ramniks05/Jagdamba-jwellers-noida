@@ -144,7 +144,7 @@
                             @php($margin = (float) $price['line_amount'] - (float) $item->cost_price)
                             <div class="bill-row mt-2"><span>Margin over cost</span><strong class="{{ $margin < 0 ? 'text-danger' : '' }}">{{ $money(number_format($margin, 2, '.', '')) }}</strong></div>
                         @endif
-                        <p class="text-secondary small mb-0 mt-2">From the {{ $item->metalType?->name }} {{ $item->purity?->name }} rate of {{ $rate->effective_at?->timezone(config('app.timezone'))->format('d-m-Y') }}. GST is added on the bill.</p>
+                        <p class="text-secondary small mb-0 mt-2">From the {{ $item->metalType?->name }} {{ $item->purity?->name }} rate of {{ $rate->effective_at?->timezone(config('app.timezone'))->format('d-m-Y') }}.</p>
                     @else
                         <p class="mb-0 text-secondary">No {{ $item->metalType?->name }} {{ $item->purity?->name }} rate is saved yet. Add it in <a href="{{ route('rates.index') }}">Metal rates</a>.</p>
                     @endif

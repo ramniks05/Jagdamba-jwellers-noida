@@ -3,8 +3,7 @@
 @section('title', $category->exists ? 'Edit category' : 'Add category')
 
 @section('content')
-    <h1 class="page-title h3 mb-1">{{ $category->exists ? 'Edit category' : 'Add category' }}</h1>
-    <p class="text-secondary mb-3">Pieces, bills and the stock report group by category.</p>
+    <h1 class="page-title h3 mb-3">{{ $category->exists ? 'Edit category' : 'Add category' }}</h1>
     <form method="POST" action="{{ $category->exists ? route('categories.update', $category) : route('categories.store') }}" autocomplete="off">
         @csrf
         @if ($category->exists)
@@ -29,7 +28,6 @@
                                 @error('parent_uuid')
                                     <div class="invalid-feedback">{{ $message }}</div>
                                 @enderror
-                                <div class="form-text">Pick Ring to make Engagement ring a subcategory of Ring.</div>
                             </div>
                         </div>
                         @include('masters.partials.visibility', ['record' => $category, 'noun' => 'category', 'hint' => 'Hidden categories stay on old pieces and bills and are left out of new ones.'])

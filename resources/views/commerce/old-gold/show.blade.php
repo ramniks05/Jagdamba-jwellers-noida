@@ -42,12 +42,12 @@
                 <div class="customer-stat {{ (float) $kept > 0 ? 'is-due' : '' }}"><div class="stat-label">Kept on account</div><div>{{ $money($kept) }}</div></div>
             </div>
             @if ((float) $kept > 0)
-                <p class="small text-secondary mb-0 mt-2">{{ $money($kept) }} stays to {{ $exchange->customer?->name }}’s credit. On their next bill it is taken off as “Old gold / credit”.</p>
+                <p class="small text-secondary mb-0 mt-2">{{ $money($kept) }} kept as {{ $exchange->customer?->name }}’s credit for the next bill.</p>
             @endif
             <p class="small text-secondary mb-0 mt-2">
                 <i class="bi bi-box-seam"></i>
                 @if ($exchange->pieceMovements->isEmpty())
-                    This old gold is in <a href="{{ route('old-gold.stock') }}">old gold stock</a>. To sell a piece as it is, add it on Pieces → Add piece with “From old gold” ticked. To melt it, use “Melted / refined” on old gold stock.
+                    In <a href="{{ route('old-gold.stock') }}">old gold stock</a>.
                 @else
                     Made into stock:
                     @foreach ($exchange->pieceMovements as $movement)

@@ -75,7 +75,6 @@
                                 <input class="form-check-input" id="rounds_off" name="rounds_off" type="checkbox" role="switch" value="1" @checked(filter_var(old('rounds_off', $supplier->rounds_off ?? ($roundDefault ?? false)), FILTER_VALIDATE_BOOLEAN))>
                                 <label class="form-check-label" for="rounds_off">Rounds off bills to the rupee</label>
                             </div>
-                            <div class="form-text">Ticks "Round off total" for you on a gram purchase from this supplier. You can still change it on one bill.</div>
                         </div>
                     </div>
                 </div>

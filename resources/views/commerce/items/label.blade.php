@@ -30,7 +30,7 @@
         </div>
     </div>
 
-    <h1 class="page-title h3 mb-1">
+    <h1 class="page-title h3 mb-3">
         @if ($retailProduct)
             Print tag for {{ $retailProduct->name }} ({{ $retailProduct->code }})
         @elseif ($item)
@@ -39,16 +39,6 @@
             Print a test tag
         @endif
     </h1>
-    <p class="text-secondary mb-3">
-        @if ($retailProduct)
-            MRP tag from the default price. Printing does not change stock or billing.
-        @elseif ($item)
-            Prints straight to the tag printer on this computer. Printing does not change stock.
-        @else
-            A sample tag to check size and position. It is not linked to any piece.
-        @endif
-    </p>
-
     <div class="row g-3 align-items-start">
         <div class="col-xl-8">
             <div class="card">
@@ -57,7 +47,6 @@
                     @if ($problem)
                         <div class="alert alert-danger mb-0" role="alert">{{ $problem }}</div>
                     @else
-                        <p class="small text-secondary">Close to how the tag will print. The real print uses the printer's own font, so check the first tag on paper.</p>
                         <div class="tag-preview-wrap">
                             <div class="tag-preview" style="width: {{ round($preview['width'] * $scale) }}px; height: {{ round($preview['height'] * $scale) }}px;">
                                 <div class="tag-preview-fold" style="left: {{ round($preview['fold'][0] * $scale) }}px; width: {{ round(($preview['fold'][1] - $preview['fold'][0] + 1) * $scale) }}px;" title="Fold, not printed"><span>fold</span></div>

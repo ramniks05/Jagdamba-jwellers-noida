@@ -201,7 +201,6 @@
                                     <input class="form-control" id="pay-reference" name="reference" value="{{ old('reference') }}" placeholder="Cheque / UTR number">
                                 </div>
                             </div>
-                            <div class="form-text">Goes against the oldest unpaid bills first.</div>
                             <button class="btn btn-primary w-100 mt-2" type="submit"><i class="bi bi-check2"></i> Save payment</button>
                         </form>
                     </div>

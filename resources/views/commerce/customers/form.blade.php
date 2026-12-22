@@ -13,10 +13,6 @@
                     <label class="form-label" for="code">Code</label>
                     <input class="form-control" id="code" value="{{ $customer->code }}" disabled>
                 </div>
-            @else
-                <div class="col-12 mb-1">
-                    <p class="text-secondary mb-0">The customer code is assigned when you save.</p>
-                </div>
             @endif
             <div class="col-md-5 mb-3">
                 <label class="form-label" for="name">Name</label>

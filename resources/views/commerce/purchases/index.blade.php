@@ -4,10 +4,7 @@
 
 @section('content')
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-        <div>
-            <h1 class="page-title h3 mb-0">Own gold</h1>
-            <p class="text-secondary mb-0">Jewellery you own. These pieces stay off the stock page and are sold by their item code.</p>
-        </div>
+        <h1 class="page-title h3 mb-0">Own gold</h1>
         @can('create', App\Models\Item::class)
             <a class="btn btn-primary" href="{{ route('items.create', ['own' => 1]) }}"><i class="bi bi-plus-lg"></i> Add own jewellery</a>
         @endcan

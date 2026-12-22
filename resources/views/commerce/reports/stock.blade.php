@@ -66,7 +66,6 @@
         <div class="card mb-3 no-print">
             <div class="card-header bg-white">{{ $editingOpening ? 'Change opening stock' : ($editing ? 'Correct purchase' : 'Add Purchase to stock') }}</div>
             <div class="card-body">
-                <p class="text-secondary small">@if ($editingOpening)Change the opening grams for this purity. In hand updates with it.@elseif ($editing)Change the supplier, bill number, metal, grams, or rate. Stock and the amount owed are updated.@else Stock is grams of a purity. Opening sets what is already in the shop. A purchase adds grams from a supplier and needs that supplier’s bill number. Weight times the rate, then GST, is the total. A normal bill takes those grams off.@endif</p>
                 <form method="POST" action="{{ $editing ? route('reports.stock.update', $editing) : route('reports.stock.store') }}" class="row g-2 align-items-end" id="metal-stock-form" data-gst="{{ $purchaseGst }}" data-round="{{ $roundRupee ? '1' : '0' }}">
                     @csrf
                     @if ($editing)
@@ -268,9 +267,7 @@
             @endforeach
         </div>
         @if ($supplierName)
-            <p class="text-secondary small">Purchased grams are from {{ $supplierName }}. Opening, sold and in hand are the shop totals for that purity.</p>
-        @else
-            <p class="text-secondary small">Purchased is metal bought from suppliers with a bill. Old gold is the unregistered cash purchase: gold taken from customers in exchange that is still with you, at its fine weight after melting loss, plus metal got back from melting it. It leaves when it is melted or sent out from the <a href="{{ route('old-gold.stock') }}">old gold stock</a> page, or when a piece tagged “From old gold” is sold. In hand counts both.</p>
+            <p class="text-secondary small">Purchased grams are from {{ $supplierName }}.</p>
         @endif
     @elseif ($filters['metal'] !== '' || $filters['purity'] !== '' || $filters['supplierUuid'] !== '')
         <p class="text-secondary">No grams for this filter.</p>

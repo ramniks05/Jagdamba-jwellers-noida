@@ -5,9 +5,7 @@
 @section('content')
     @include('masters.partials.head', [
         'title' => $role->exists ? ($canSave ? 'Edit '.$role->name : $role->name) : 'Add role',
-        'intro' => $role->is_system
-            ? 'This role is locked. Its permissions follow the system list.'
-            : 'Tick what people with this role are allowed to do.',
+        'meta' => $role->is_system ? 'Locked role' : null,
     ])
     <form method="POST" action="{{ $role->exists ? route('roles.update', $role) : route('roles.store') }}" id="role-form">
         @csrf
