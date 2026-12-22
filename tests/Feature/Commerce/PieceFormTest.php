@@ -122,6 +122,49 @@ class PieceFormTest extends TestCase
         $this->actingAs($owner)->get(route('items.index', ['status' => 'sold']))->assertOk()->assertDontSee('Plain ring');
     }
 
+    public function test_the_pieces_list_filters_by_category_metal_purity_huid_weight_and_date_and_sorts(): void
+    {
+        $owner = $this->shopUser();
+        [$gold, $purity, $location] = $this->basics($owner);
+        $ring = Category::query()->where('code', 'RING')->firstOrFail();
+        $k24 = Purity::query()->where('metal_type_id', $gold->id)->where('code', '24K')->firstOrFail();
+        $add = fn (string $code, Purity $grade, string $grams, array $extra = []) => $this->actingAs($owner)->post(route('items.store'), [
+            'name' => 'Piece '.$code,
+            'item_code' => $code,
+            'metal_uuid' => $gold->uuid,
+            'purity_uuid' => $grade->uuid,
+            'location_uuid' => $location->uuid,
+            'gross_weight' => $grams,
+        ] + $extra)->assertSessionHasNoErrors();
+
+        $add('PC0001', $purity, '4', ['category_uuid' => $ring->uuid, 'huid' => 'AB12CD']);
+        $add('PC0002', $purity, '12', ['category_uuid' => $ring->uuid]);
+        $add('PC0003', $k24, '8');
+        $this->seeShop($owner);
+        Item::query()->where('item_code', 'PC0003')->update(['created_at' => now()->subDays(10)]);
+
+        $codes = fn (array $query) => $this->actingAs($owner)->get(route('items.index', $query))->assertOk()->viewData('items')->pluck('item_code')->all();
+
+        $this->assertSame(['PC0003', 'PC0002', 'PC0001'], $codes([]));
+        $this->assertSame(['PC0002', 'PC0001'], $codes(['category' => $ring->uuid]));
+        $this->assertSame(['PC0003'], $codes(['category' => 'none']));
+        $this->assertSame(['PC0003'], $codes(['metal' => $gold->uuid, 'purity' => $k24->uuid]));
+        $this->assertSame(['PC0001'], $codes(['huid' => 'with']));
+        $this->assertSame(['PC0003', 'PC0002'], $codes(['huid' => 'without']));
+        $this->assertSame(['PC0003'], $codes(['min' => '5', 'max' => '10']));
+        $this->assertSame(['PC0002', 'PC0001'], $codes(['from' => now()->toDateString()]));
+        $this->assertSame(['PC0002', 'PC0003', 'PC0001'], $codes(['sort' => 'heavy']));
+        $this->assertSame(['PC0001', 'PC0002', 'PC0003'], $codes(['sort' => 'code']));
+        $this->assertSame([], $codes(['status' => 'sold', 'category' => $ring->uuid]));
+
+        $this->actingAs($owner)->get(route('items.index', ['category' => $ring->uuid, 'min' => '3']))
+            ->assertOk()
+            ->assertSee('Category: '.$ring->name)
+            ->assertSee('Net from 3 g')
+            ->assertSee('Clear all')
+            ->assertViewHas('found', 2);
+    }
+
     /**
      * @return array{0: MetalType, 1: Purity, 2: StockLocation}
      */

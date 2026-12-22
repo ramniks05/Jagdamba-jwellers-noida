@@ -25,8 +25,11 @@ use App\Services\Commerce\PieceCategorySummary;
 use App\Services\Commerce\RateBook;
 use App\Services\Foundation\NumberFormatService;
 use App\Support\CompanyContext;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection as SupportCollection;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -38,35 +41,123 @@ class ItemController extends Controller
     public function index(Request $request, NumberFormatService $format, CompanyContext $context, PieceCategorySummary $summary): View
     {
         $this->authorize('viewAny', Item::class);
-        $search = trim((string) $request->query('search', ''));
-        $status = (string) $request->query('status', '');
-        $categoryUuid = trim((string) $request->query('category', ''));
-        $category = $categoryUuid === '' || $categoryUuid === 'none' ? null : Category::withTrashed()->where('uuid', $categoryUuid)->first();
+        $status = $request->has('status') ? (string) $request->query('status', '') : ItemStatus::Available->value;
+        $status = $status === '' || ItemStatus::tryFrom($status) ? $status : ItemStatus::Available->value;
+        $filters = $this->pieceFilters($request);
+        $base = $this->filteredPieces($filters);
+        $listed = (clone $base)->when($status !== '', fn ($query) => $query->where('status', $status));
+        $sorts = [
+            'new' => ['id', 'desc'],
+            'old' => ['id', 'asc'],
+            'heavy' => ['net_weight', 'desc'],
+            'light' => ['net_weight', 'asc'],
+            'code' => ['item_code', 'asc'],
+        ];
+        [$column, $direction] = $sorts[$filters['sort'] ?? 'new'];
 
-        $status = $request->has('status') ? $status : ItemStatus::Available->value;
-
-        $items = Item::query()
-            ->where('own_gold', false)
-            ->with(['metalType', 'purity', 'category'])
-            ->matching($search)
-            ->when(ItemStatus::tryFrom($status), fn ($query, $parsed) => $query->where('status', $parsed))
-            ->when($categoryUuid === 'none', fn ($query) => $query->whereNull('category_id'))
-            ->when($categoryUuid !== '' && $categoryUuid !== 'none', fn ($query) => $query->where('category_id', $category?->id ?? 0))
-            ->orderByDesc('id')
-            ->paginate(20)
-            ->withQueryString();
+        $used = Item::query()->where('own_gold', false)->toBase()->distinct()->get(['metal_type_id', 'purity_id']);
+        $metals = MetalType::query()->whereIn('id', $used->pluck('metal_type_id')->filter())->orderBy('name')->get(['id', 'uuid', 'name']);
+        $purities = Purity::query()
+            ->whereIn('id', $used->pluck('purity_id')->filter())
+            ->when($filters['metal'] ?? null, fn ($query, $uuid) => $query->whereIn('metal_type_id', $metals->where('uuid', $uuid)->pluck('id')))
+            ->orderByDesc('fineness')
+            ->get(['id', 'uuid', 'name', 'metal_type_id']);
+        $categorySummary = $summary->rows()->filter(fn (array $row) => $row['total'] > 0)->values();
+        $locations = StockLocation::query()->where('is_active', true)->orderBy('name')->get(['id', 'uuid', 'name']);
 
         return view('commerce.items.index', [
-            'items' => $items,
-            'search' => $search,
+            'items' => $listed->with(['metalType', 'purity', 'category'])->orderBy($column, $direction)->orderByDesc('id')->paginate(20)->withQueryString(),
+            'found' => (clone $listed)->count(),
+            'foundNet' => (string) ((clone $listed)->sum('net_weight') ?: '0'),
+            'filters' => $filters,
             'status' => $status,
-            'statuses' => ItemStatus::cases(),
-            'categoryUuid' => $categoryUuid,
-            'categoryName' => $categoryUuid === 'none' ? 'No category' : $category?->name,
-            'categorySummary' => $summary->rows()->filter(fn (array $row) => $row['total'] > 0)->values(),
-            'counts' => Item::query()->where('own_gold', false)->selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status'),
+            'counts' => (clone $base)->toBase()->selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status'),
+            'categorySummary' => $categorySummary,
+            'metals' => $metals,
+            'purities' => $purities,
+            'locations' => $locations,
+            'chips' => $this->filterChips($filters, $categorySummary, $metals, $purities, $locations),
             'weight' => fn (string $amount) => $format->weight($amount, $context->company()),
         ]);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function pieceFilters(Request $request): array
+    {
+        $text = fn (string $key) => trim((string) $request->query($key, ''));
+        $date = fn (string $key) => preg_match('/^\d{4}-\d{2}-\d{2}$/', $text($key)) === 1 ? $text($key) : '';
+        $grams = fn (string $key) => is_numeric($text($key)) && (float) $text($key) >= 0 ? $text($key) : '';
+
+        return array_filter([
+            'search' => $text('search'),
+            'category' => $text('category'),
+            'metal' => $text('metal'),
+            'purity' => $text('purity'),
+            'location' => $text('location'),
+            'huid' => in_array($text('huid'), ['with', 'without'], true) ? $text('huid') : '',
+            'min' => $grams('min'),
+            'max' => $grams('max'),
+            'from' => $date('from'),
+            'to' => $date('to'),
+            'sort' => in_array($text('sort'), ['old', 'heavy', 'light', 'code'], true) ? $text('sort') : '',
+        ], fn (string $value) => $value !== '');
+    }
+
+    /**
+     * @param  array<string, string>  $filters
+     * @return Builder<Item>
+     */
+    private function filteredPieces(array $filters): Builder
+    {
+        $byUuid = fn (string $model, string $key) => isset($filters[$key]) ? ($model::query()->where('uuid', $filters[$key])->value('id') ?? 0) : null;
+        $metalId = $byUuid(MetalType::class, 'metal');
+        $purityId = $byUuid(Purity::class, 'purity');
+        $locationId = $byUuid(StockLocation::class, 'location');
+        $category = $filters['category'] ?? null;
+
+        return Item::query()
+            ->where('own_gold', false)
+            ->matching($filters['search'] ?? '')
+            ->when($category === 'none', fn ($query) => $query->whereNull('category_id'))
+            ->when($category !== null && $category !== 'none', fn ($query) => $query->where('category_id', Category::withTrashed()->where('uuid', $category)->value('id') ?? 0))
+            ->when($metalId !== null, fn ($query) => $query->where('metal_type_id', $metalId))
+            ->when($purityId !== null, fn ($query) => $query->where('purity_id', $purityId))
+            ->when($locationId !== null, fn ($query) => $query->where('stock_location_id', $locationId))
+            ->when(($filters['huid'] ?? null) === 'with', fn ($query) => $query->whereNotNull('huid')->where('huid', '!=', ''))
+            ->when(($filters['huid'] ?? null) === 'without', fn ($query) => $query->where(fn ($rows) => $rows->whereNull('huid')->orWhere('huid', '')))
+            ->when($filters['min'] ?? null, fn ($query, $min) => $query->where('net_weight', '>=', $min))
+            ->when($filters['max'] ?? null, fn ($query, $max) => $query->where('net_weight', '<=', $max))
+            ->when($filters['from'] ?? null, fn ($query, $from) => $query->whereDate('created_at', '>=', $from))
+            ->when($filters['to'] ?? null, fn ($query, $to) => $query->whereDate('created_at', '<=', $to));
+    }
+
+    /**
+     * @param  array<string, string>  $filters
+     * @return array<string, string>
+     */
+    private function filterChips(array $filters, SupportCollection $categories, EloquentCollection $metals, EloquentCollection $purities, EloquentCollection $locations): array
+    {
+        $chips = [];
+
+        foreach ($filters as $key => $value) {
+            $chips[$key] = match ($key) {
+                'search' => 'Find: '.$value,
+                'category' => 'Category: '.($categories->firstWhere('uuid', $value === 'none' ? null : $value)['name'] ?? '?'),
+                'metal' => 'Metal: '.($metals->firstWhere('uuid', $value)?->name ?? '?'),
+                'purity' => 'Purity: '.($purities->firstWhere('uuid', $value)?->name ?? Purity::query()->where('uuid', $value)->value('name') ?? '?'),
+                'location' => 'Kept at: '.($locations->firstWhere('uuid', $value)?->name ?? '?'),
+                'huid' => $value === 'with' ? 'With HUID' : 'Without HUID',
+                'min' => 'Net from '.$value.' g',
+                'max' => 'Net up to '.$value.' g',
+                'from' => 'Added from '.date('d M Y', (int) strtotime($value)),
+                'to' => 'Added till '.date('d M Y', (int) strtotime($value)),
+                'sort' => null,
+            };
+        }
+
+        return array_filter($chips);
     }
 
     public function create(Request $request, ItemService $items, OldGoldStockService $oldGold): View

@@ -23,13 +23,20 @@
             'sent_back' => 'SB',
             default => '?',
         };
-        $filters = ['available' => 'In stock', 'reserved' => 'Reserved', 'repair' => 'At repair', 'sold' => 'Sold', '' => 'All'];
+        $tabs = ['available' => 'In stock', 'reserved' => 'Reserved', 'repair' => 'At repair', 'sold' => 'Sold'];
+        foreach (App\Enums\ItemStatus::cases() as $case) {
+            if (! isset($tabs[$case->value]) && (($counts[$case->value] ?? 0) > 0 || $status === $case->value)) {
+                $tabs[$case->value] = $case->label();
+            }
+        }
+        $tabs[''] = 'All';
+        $link = fn (array $change = []) => route('items.index', ['status' => $change['status'] ?? $status] + array_filter(array_merge($filters, $change), fn ($value) => $value !== null && $value !== ''));
+        $f = fn (string $key) => $filters[$key] ?? '';
+        $moreOpen = collect(['location', 'huid', 'min', 'max', 'from', 'to'])->contains(fn ($key) => isset($filters[$key]));
+        $moreCount = collect(['location', 'huid', 'min', 'max', 'from', 'to'])->filter(fn ($key) => isset($filters[$key]))->count();
     @endphp
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-        <div>
-            <h1 class="page-title h3 mb-0">Jewellery pieces</h1>
-            <p class="text-secondary mb-0">Your stock list. To sell a piece, open it and use Sell this piece, or start a New bill.</p>
-        </div>
+        <h1 class="page-title h3 mb-0">Jewellery pieces</h1>
         @can('create', App\Models\Item::class)
             <a class="btn btn-primary" href="{{ route('items.create') }}"><i class="bi bi-plus-lg"></i> Add piece</a>
         @endcan
@@ -38,19 +45,14 @@
         <section class="category-summary" aria-label="In stock by category">
             <div class="category-summary-head">
                 <div class="weigh-section-title mb-0"><i class="bi bi-tags"></i> Pieces by category · {{ $categorySummary->sum('in_stock') }} left of {{ $categorySummary->sum('total') }} pcs · {{ $categorySummary->sum('sold') }} sold</div>
-                <div class="d-flex gap-3 small">
-                    @if ($categoryUuid !== '')
-                        <a href="{{ route('items.index', ['status' => $status] + array_filter(['search' => $search])) }}">Show all categories</a>
-                    @endif
-                    @can('reports.view')
-                        <a href="{{ route('reports.categories') }}">Pieces by category report</a>
-                    @endcan
-                </div>
+                @can('reports.view')
+                    <a class="report-link" href="{{ route('reports.categories') }}"><i class="bi bi-bar-chart-line"></i> Pieces by category report <i class="bi bi-arrow-right"></i></a>
+                @endcan
             </div>
             <div class="category-tiles">
                 @foreach ($categorySummary as $row)
                     @php($key = $row['uuid'] ?? 'none')
-                    <a class="category-tile {{ $categoryUuid === $key ? 'is-active' : '' }}" href="{{ route('items.index', ['status' => 'available', 'category' => $key] + array_filter(['search' => $search])) }}">
+                    <a class="category-tile {{ $f('category') === $key ? 'is-active' : '' }}" href="{{ $link(['category' => $f('category') === $key ? null : $key]) }}">
                         <div class="category-tile-name" title="{{ $row['name'] }}">{{ $row['name'] }}</div>
                         <div class="category-tile-count">{{ $row['in_stock'] }} <small>left of {{ $row['total'] }} pcs</small></div>
                         <div class="category-tile-weight">Sold {{ $row['sold'] }}@if ($row['reserved'] + $row['repair'] > 0) · On hold {{ $row['reserved'] + $row['repair'] }}@endif · Net {{ $weight($row['net']) }}</div>
@@ -59,36 +61,119 @@
             </div>
         </section>
     @endif
-    <div class="d-flex flex-wrap gap-2 mb-2">
-        @foreach ($filters as $key => $label)
-            @php($count = $key === '' ? $counts->sum() : ($counts[$key] ?? 0))
-            <a class="btn btn-sm {{ $status === $key ? 'btn-primary' : 'btn-outline-secondary' }}" href="{{ route('items.index', ['status' => $key] + array_filter(['search' => $search, 'category' => $categoryUuid])) }}">{{ $label }} <span class="opacity-75">{{ $count }}</span></a>
-        @endforeach
-        @if ($categoryName)
-            <span class="btn btn-sm btn-outline-primary disabled">Category: {{ $categoryName }}</span>
-        @endif
-        @if (! array_key_exists($status, $filters))
-            <span class="btn btn-sm btn-primary disabled">{{ App\Enums\ItemStatus::tryFrom($status)?->label() }}</span>
-        @endif
-    </div>
-    <form class="filter-bar" method="GET" action="{{ route('items.index') }}">
+    <form class="filter-bar piece-filters" method="GET" action="{{ route('items.index') }}" id="piece-filters">
         <input type="hidden" name="status" value="{{ $status }}">
-        @if ($categoryUuid !== '')
-            <input type="hidden" name="category" value="{{ $categoryUuid }}">
-        @endif
         <div class="row g-2 align-items-end">
-            <div class="col-md-4">
+            <div class="col-12 col-lg-3">
                 <label class="form-label" for="piece-search">Find</label>
-                <input class="form-control" id="piece-search" name="search" value="{{ $search }}" placeholder="Code, name, barcode or HUID">
+                <div class="input-group">
+                    <span class="input-group-text"><i class="bi bi-search"></i></span>
+                    <input class="form-control" id="piece-search" name="search" value="{{ $f('search') }}" placeholder="Code, name, barcode, HUID">
+                </div>
             </div>
-            <div class="col-auto d-flex gap-2">
-                <button class="btn btn-outline-secondary" type="submit"><i class="bi bi-search"></i> Find</button>
-                @if ($search !== '')
-                    <a class="btn btn-outline-secondary" href="{{ route('items.index', ['status' => $status] + array_filter(['category' => $categoryUuid])) }}">Clear</a>
+            <div class="col-6 col-md-3 col-lg">
+                <label class="form-label" for="piece-category">Category</label>
+                <select class="form-select" id="piece-category" name="category" data-auto-submit>
+                    <option value="">All</option>
+                    @foreach ($categorySummary as $row)
+                        <option value="{{ $row['uuid'] ?? 'none' }}" @selected($f('category') === ($row['uuid'] ?? 'none'))>{{ $row['name'] }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="col-6 col-md-3 col-lg">
+                <label class="form-label" for="piece-metal">Metal</label>
+                <select class="form-select" id="piece-metal" name="metal" data-auto-submit>
+                    <option value="">All</option>
+                    @foreach ($metals as $metal)
+                        <option value="{{ $metal->uuid }}" @selected($f('metal') === $metal->uuid)>{{ $metal->name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="col-6 col-md-3 col-lg">
+                <label class="form-label" for="piece-purity">Purity</label>
+                <select class="form-select" id="piece-purity" name="purity" data-auto-submit>
+                    <option value="">All</option>
+                    @foreach ($purities as $purity)
+                        <option value="{{ $purity->uuid }}" @selected($f('purity') === $purity->uuid)>{{ $purity->name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="col-6 col-md-3 col-lg">
+                <label class="form-label" for="piece-sort">Sort</label>
+                <select class="form-select" id="piece-sort" name="sort" data-auto-submit>
+                    <option value="">Newest first</option>
+                    <option value="old" @selected($f('sort') === 'old')>Oldest first</option>
+                    <option value="heavy" @selected($f('sort') === 'heavy')>Heaviest first</option>
+                    <option value="light" @selected($f('sort') === 'light')>Lightest first</option>
+                    <option value="code" @selected($f('sort') === 'code')>Code A–Z</option>
+                </select>
+            </div>
+            <div class="col-12 col-lg-auto d-flex gap-2">
+                <button class="btn btn-primary" type="submit">Apply</button>
+                <button class="btn btn-outline-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#piece-more" aria-expanded="{{ $moreOpen ? 'true' : 'false' }}" aria-controls="piece-more">
+                    <i class="bi bi-sliders"></i> More @if ($moreCount)<span class="badge text-bg-primary">{{ $moreCount }}</span>@endif
+                </button>
+            </div>
+        </div>
+        <div class="collapse {{ $moreOpen ? 'show' : '' }}" id="piece-more">
+            <div class="row g-2 align-items-end pt-2 mt-2 border-top">
+                @if ($locations->count() > 1 || $f('location') !== '')
+                    <div class="col-6 col-md-3 col-lg-2">
+                        <label class="form-label" for="piece-location">Kept at</label>
+                        <select class="form-select" id="piece-location" name="location" data-auto-submit>
+                            <option value="">All</option>
+                            @foreach ($locations as $location)
+                                <option value="{{ $location->uuid }}" @selected($f('location') === $location->uuid)>{{ $location->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
                 @endif
+                <div class="col-6 col-md-3 col-lg-2">
+                    <label class="form-label" for="piece-huid">HUID</label>
+                    <select class="form-select" id="piece-huid" name="huid" data-auto-submit>
+                        <option value="">All</option>
+                        <option value="with" @selected($f('huid') === 'with')>With HUID</option>
+                        <option value="without" @selected($f('huid') === 'without')>Without HUID</option>
+                    </select>
+                </div>
+                <div class="col-12 col-md-6 col-lg-4">
+                    <label class="form-label" for="piece-min">Net weight (g)</label>
+                    <div class="input-group">
+                        <input class="form-control" id="piece-min" name="min" type="number" min="0" step="0.001" inputmode="decimal" value="{{ $f('min') }}" placeholder="From" aria-label="Net weight from">
+                        <span class="input-group-text">to</span>
+                        <input class="form-control" name="max" type="number" min="0" step="0.001" inputmode="decimal" value="{{ $f('max') }}" placeholder="To" aria-label="Net weight to">
+                    </div>
+                </div>
+                <div class="col-12 col-md-6 col-lg-4">
+                    <label class="form-label" for="piece-from">Added on</label>
+                    <div class="input-group">
+                        <input class="form-control" id="piece-from" name="from" type="date" value="{{ $f('from') }}" aria-label="Added from">
+                        <span class="input-group-text">to</span>
+                        <input class="form-control" name="to" type="date" value="{{ $f('to') }}" aria-label="Added to">
+                    </div>
+                </div>
             </div>
         </div>
     </form>
+    <div class="piece-toolbar">
+        <nav class="piece-tabs" aria-label="Piece status">
+            @foreach ($tabs as $key => $label)
+                <a class="piece-tab {{ $status === $key ? 'is-active' : '' }}" href="{{ $link(['status' => $key]) }}">
+                    @if ($key !== '')<span class="order-status piece-status {{ $pill($key) }}">{{ $short($key) }}</span>@endif
+                    {{ $label }} <span class="piece-tab-count">{{ $key === '' ? $counts->sum() : ($counts[$key] ?? 0) }}</span>
+                </a>
+            @endforeach
+        </nav>
+        <div class="piece-found"><strong>{{ $found }}</strong> {{ $found === 1 ? 'piece' : 'pieces' }} · Net {{ $weight($foundNet) }}</div>
+    </div>
+    @if ($chips !== [])
+        <div class="piece-chips">
+            @foreach ($chips as $key => $label)
+                <a class="piece-chip" href="{{ $link([$key => null]) }}" title="Remove this filter">{{ $label }} <i class="bi bi-x"></i></a>
+            @endforeach
+            <a class="piece-chip-clear" href="{{ route('items.index', ['status' => $status]) }}">Clear all</a>
+        </div>
+    @endif
     @php($canPrint = auth()->user()->can('inventory.print'))
     @php($canRemove = auth()->user()->can('items.delete'))
     @php($canPick = $canPrint || $canRemove)
@@ -104,16 +189,11 @@
                 </form>
             @endif
             @if ($canPrint)
-                <a class="btn btn-sm btn-link" href="{{ route('labels.settings.edit') }}">Tag settings</a>
+                <a class="report-link" href="{{ route('labels.settings.edit') }}"><i class="bi bi-gear"></i> Tag settings</a>
                 <span class="small" id="tag-batch-result" role="status" aria-live="polite"></span>
             @endif
         </div>
     @endif
-    <div class="small text-secondary mb-2 d-flex flex-wrap gap-3">
-        @foreach (['available' => 'In stock', 'sold' => 'Sold', 'reserved' => 'Reserved', 'repair' => 'At repair'] as $value => $label)
-            <span>{{ $label }} <span class="order-status piece-status {{ $pill($value) }}">{{ $short($value) }}</span></span>
-        @endforeach
-    </div>
     <div class="card">
         <div class="table-responsive">
             <table class="table mb-0">
@@ -149,7 +229,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="{{ $canPick ? 7 : 6 }}">{{ $search !== '' ? 'Nothing found.' : 'No pieces here yet.' }}</td></tr>
+                        <tr><td colspan="{{ $canPick ? 7 : 6 }}">{{ $filters !== [] ? 'No piece matches these filters.' : 'No pieces here yet.' }}</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -157,6 +237,29 @@
     </div>
     <div class="mt-3">{{ $items->links() }}</div>
 @endsection
+
+@push('scripts')
+    <script>
+        document.querySelectorAll('#piece-filters [data-auto-submit]').forEach(function (select) {
+            select.addEventListener('change', function () {
+                if (select.name === 'metal') {
+                    document.getElementById('piece-purity').value = '';
+                }
+                select.form.requestSubmit();
+            });
+        });
+        document.getElementById('piece-filters').addEventListener('submit', function (event) {
+            event.target.querySelectorAll('input, select').forEach(function (field) {
+                if (field.value === '' && field.name !== 'status') {
+                    field.disabled = true;
+                }
+            });
+        });
+        window.addEventListener('pageshow', function () {
+            document.querySelectorAll('#piece-filters [disabled]').forEach(function (field) { field.disabled = false; });
+        });
+    </script>
+@endpush
 
 @if ($canRemove && $items->isNotEmpty())
     @push('scripts')
