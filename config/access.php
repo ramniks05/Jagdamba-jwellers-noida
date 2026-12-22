@@ -47,6 +47,7 @@ $definitions = [
         'create' => 'Add customers',
         'update' => 'Update customers',
         'delete' => 'Remove customers',
+        'message' => 'Send WhatsApp messages to customers',
     ],
     'suppliers' => [
         'view' => 'View suppliers',

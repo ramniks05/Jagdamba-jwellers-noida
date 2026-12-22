@@ -20,6 +20,7 @@ class ClearTrialDataCommand extends Command
      */
     private const TABLES = [
         'whatsapp_messages',
+        'whatsapp_campaigns',
         'document_number_allocations',
         'ledger_entries',
         'payments',

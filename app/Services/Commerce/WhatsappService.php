@@ -3,7 +3,9 @@
 namespace App\Services\Commerce;
 
 use App\Models\Company;
+use App\Models\Customer;
 use App\Models\Sale;
+use App\Models\WhatsappCampaign;
 use App\Models\WhatsappMessage;
 use App\Support\CompanyContext;
 use App\Support\CustomerShare;
@@ -55,12 +57,58 @@ class WhatsappService
             'user_id' => $userId,
         ]);
 
-        try {
-            $response = $this->usesCrm()
+        return $this->deliver(
+            $message,
+            fn (): Response => $this->usesCrm()
                 ? $this->sendViaCrm($sale, $company, $recipient, $template)
-                : $this->sendViaMeta($sale, $company, $recipient, $template);
+                : $this->sendViaMeta($sale, $company, $recipient, $template),
+            WhatsappMessage::UNCONFIRMED,
+            ['sale' => $sale->number],
+        );
+    }
+
+    /**
+     * Sends one queued campaign message with the campaign's template and the customer's own values.
+     */
+    public function sendCampaignMessage(WhatsappMessage $message, WhatsappCampaign $campaign, ?Customer $customer, Company $company): WhatsappMessage
+    {
+        $values = array_map(fn ($field) => $this->fillPlaceholders((string) $field, $customer, $company), $campaign->fields ?? []);
+        $button = filled($campaign->button) ? $this->fillPlaceholders((string) $campaign->button, $customer, $company) : null;
+
+        return $this->sendTemplate($message, $campaign->template, $campaign->language, $values, $button, trim((string) $customer?->name));
+    }
+
+    /**
+     * Sends any approved template to the message's recipient and records the result on the message.
+     *
+     * @param  list<string>  $values
+     */
+    public function sendTemplate(WhatsappMessage $message, string $template, string $language, array $values, ?string $button, string $firstName = ''): WhatsappMessage
+    {
+        if (! $this->configured()) {
+            throw ValidationException::withMessages(['whatsapp' => 'WhatsApp is not set up yet. Add the WhatsApp details to the .env file.']);
+        }
+
+        return $this->deliver(
+            $message,
+            fn (): Response => $this->usesCrm()
+                ? $this->postToCrm($message->recipient, $template, $language, $values, $button, $firstName)
+                : $this->postToMeta($message->recipient, $template, $language, $values, $button),
+            WhatsappMessage::UNCONFIRMED_MESSAGE,
+            ['campaign' => $message->whatsapp_campaign_id, 'to' => $message->recipient],
+        );
+    }
+
+    /**
+     * @param  callable(): Response  $send
+     * @param  array<string, mixed>  $logContext
+     */
+    private function deliver(WhatsappMessage $message, callable $send, string $unconfirmed, array $logContext): WhatsappMessage
+    {
+        try {
+            $response = $send();
         } catch (ConnectionException) {
-            $message->update(['error' => 'Could not reach WhatsApp. Check the internet connection and try again.', 'status_at' => now()]);
+            $message->update(['status' => 'failed', 'error' => 'Could not reach WhatsApp. Check the internet connection and try again.', 'status_at' => now()]);
 
             return $message;
         }
@@ -80,12 +128,12 @@ class WhatsappService
 
         // The CRM often delivers the template and then answers HTTP 500; treat it as sent but unconfirmed so staff do not resend.
         if ($this->usesCrm() && $response->serverError()) {
-            Log::warning('WhatsApp CRM answered with a server error after a bill send', ['sale' => $sale->number, 'status' => $response->status()]);
+            Log::warning('WhatsApp CRM answered with a server error after a send', $logContext + ['status' => $response->status()]);
             $message->update([
                 'provider_id' => 'crm-unconfirmed-'.Str::lower(Str::random(12)),
                 'status' => 'sent',
                 'status_at' => now(),
-                'error' => WhatsappMessage::UNCONFIRMED,
+                'error' => $unconfirmed,
             ]);
 
             return $message;
@@ -94,11 +142,91 @@ class WhatsappService
         $detail = $this->errorDetail($response);
         $code = $response->json('error.code');
         $message->update([
+            'status' => 'failed',
             'error' => Str::limit(($code ? '('.$code.') ' : '').$detail, 480),
             'status_at' => now(),
         ]);
 
         return $message;
+    }
+
+    private function fillPlaceholders(string $text, ?Customer $customer, Company $company): string
+    {
+        $name = trim((string) $customer?->name) ?: 'Customer';
+
+        return trim(strtr($text, [
+            '{name}' => $name,
+            '{first_name}' => Str::before($name, ' '),
+            '{mobile}' => (string) $customer?->mobile,
+            '{code}' => (string) $customer?->code,
+            '{shop}' => $company->displayName(),
+        ]));
+    }
+
+    /**
+     * @param  list<string>  $values
+     */
+    private function postToCrm(string $recipient, string $template, string $language, array $values, ?string $button, string $firstName): Response
+    {
+        $payload = [
+            'phone_number' => $recipient,
+            'template_name' => $template,
+            'template_language' => $language,
+        ];
+
+        foreach (array_values($values) as $index => $value) {
+            $payload['field_'.($index + 1)] = $value;
+        }
+
+        if (filled($button)) {
+            $payload['button_0'] = $button;
+        }
+
+        if ($firstName !== '') {
+            $payload['contact'] = ['first_name' => $firstName];
+        }
+
+        $url = (string) config('services.whatsapp.crm_url');
+        $token = (string) config('services.whatsapp.crm_token');
+
+        return Http::withToken($token)
+            ->acceptJson()
+            ->asJson()
+            ->timeout(20)
+            ->post($url.(str_contains($url, '?') ? '&' : '?').'token='.urlencode($token), $payload);
+    }
+
+    /**
+     * @param  list<string>  $values
+     */
+    private function postToMeta(string $recipient, string $template, string $language, array $values, ?string $button): Response
+    {
+        $components = [];
+
+        if ($values !== []) {
+            $components[] = ['type' => 'body', 'parameters' => array_map(fn (string $text) => ['type' => 'text', 'text' => $text], array_values($values))];
+        }
+
+        if (filled($button)) {
+            $components[] = ['type' => 'button', 'sub_type' => 'url', 'index' => '0', 'parameters' => [['type' => 'text', 'text' => $button]]];
+        }
+
+        $template = ['name' => $template, 'language' => ['code' => $language]];
+
+        if ($components !== []) {
+            $template['components'] = $components;
+        }
+
+        return Http::withToken((string) config('services.whatsapp.token'))
+            ->acceptJson()
+            ->timeout(20)
+            ->post($this->endpoint(), [
+                'messaging_product' => 'whatsapp',
+                'recipient_type' => 'individual',
+                'to' => $recipient,
+                'type' => 'template',
+                'template' => $template,
+            ]);
     }
 
     /**

@@ -2081,6 +2081,136 @@ a.dash-kpi:hover {
     height: 100%;
 }
 
+.wa-filter {
+    margin-bottom: 1rem;
+}
+
+.wa-compose {
+    align-items: start;
+    display: grid;
+    gap: 1rem;
+    grid-template-columns: minmax(18rem, 24rem) minmax(0, 1fr);
+}
+
+.wa-card {
+    border: 1px solid var(--line);
+    border-radius: 1rem;
+    box-shadow: 0 8px 24px rgba(60, 35, 20, 0.06);
+    position: sticky;
+    top: 1rem;
+}
+
+.wa-card-title {
+    align-items: center;
+    display: flex;
+    font-weight: 700;
+    gap: 0.45rem;
+    margin-bottom: 0.9rem;
+}
+
+.wa-card-title .bi {
+    color: #1f8a4c;
+    font-size: 1.15rem;
+}
+
+.wa-var .input-group-text {
+    font-family: ui-monospace, monospace;
+    min-width: 3.2rem;
+}
+
+.wa-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+}
+
+.wa-tag {
+    background: #f7f1e8;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    color: var(--brand, #7b2230);
+    font-family: ui-monospace, monospace;
+    font-size: 0.75rem;
+    padding: 0.15rem 0.55rem;
+}
+
+.wa-tag:hover {
+    background: #efe2cf;
+}
+
+.wa-test {
+    border-top: 1px dashed var(--line);
+    padding-top: 0.9rem;
+}
+
+.wa-people-head,
+.wa-people-foot {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    justify-content: space-between;
+    padding: 0.8rem 1rem;
+}
+
+.wa-people-head {
+    border-bottom: 1px solid var(--line);
+}
+
+.wa-people-foot {
+    border-top: 1px solid var(--line);
+    justify-content: flex-end;
+}
+
+.wa-people-list {
+    max-height: 32rem;
+    overflow-y: auto;
+}
+
+.wa-people-list thead th {
+    background: #fff;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+}
+
+.wa-progress {
+    border: 1px solid var(--line);
+    border-radius: 1rem;
+}
+
+.wa-progress-row {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    justify-content: space-between;
+}
+
+.wa-progress-numbers {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 1.4rem;
+}
+
+.wa-progress-numbers strong {
+    font-size: 1.3rem;
+}
+
+.wa-progress .sales-collect {
+    height: 8px;
+}
+
+@media (max-width: 991.98px) {
+    .wa-compose {
+        grid-template-columns: 1fr;
+    }
+
+    .wa-card {
+        position: static;
+    }
+}
+
 .weight-strip {
     display: grid;
     gap: 0.5rem;

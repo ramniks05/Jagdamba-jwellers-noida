@@ -8,6 +8,9 @@
         <div class="d-flex flex-wrap gap-2">
             <a class="btn btn-outline-secondary" href="{{ route('customers.qr') }}">Customer QR</a>
             <a class="btn btn-outline-secondary" href="{{ route('customer-intakes.index') }}">Waiting approval</a>
+            @can('customers.message')
+                <a class="btn btn-success" href="{{ route('whatsapp-campaigns.create', array_filter(['search' => $search, 'society' => $societyUuid, 'premium' => $premium])) }}"><i class="bi bi-whatsapp"></i> WhatsApp message</a>
+            @endcan
             @can('create', App\Models\Customer::class)
                 <a class="btn btn-primary" href="{{ route('customers.create') }}"><i class="bi bi-person-plus"></i> Add customer</a>
             @endcan

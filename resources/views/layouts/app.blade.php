@@ -71,6 +71,9 @@
                     @can('customers.view')
                         <a class="nav-link {{ request()->routeIs('customers.*') ? 'active' : '' }}" href="{{ route('customers.index') }}"><i class="bi bi-people"></i><span>Customers</span></a>
                     @endcan
+                    @can('customers.message')
+                        <a class="nav-link {{ request()->routeIs('whatsapp-campaigns.*') ? 'active' : '' }}" href="{{ route('whatsapp-campaigns.create') }}"><i class="bi bi-whatsapp"></i><span>WhatsApp message</span></a>
+                    @endcan
                     @can('suppliers.view')
                         <a class="nav-link {{ request()->routeIs('suppliers.*') ? 'active' : '' }}" href="{{ route('suppliers.index') }}"><i class="bi bi-truck"></i><span>Suppliers</span></a>
                     @endcan
