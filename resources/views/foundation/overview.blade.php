@@ -115,6 +115,18 @@
                     </span>
                 </div>
             @endif
+            @if ($cash)
+                <a class="dash-kpi {{ (float) $cash['total']['balance'] < 0 ? 'is-amber' : 'is-green' }}" href="{{ route('cash.index') }}">
+                    <span class="dash-kpi-icon"><i class="bi bi-safe2"></i></span>
+                    <span class="dash-kpi-label">Cash in shop now</span>
+                    <strong>{{ $money($cash['total']['balance']) }}</strong>
+                    <span class="dash-kpi-lines">
+                        <span>Cash taken {{ $periodWord }} {{ $money($cash['period']['in']) }}</span>
+                        <span>Cash paid out {{ $money($cash['period']['out']) }}</span>
+                        <span>Put in bank {{ $money($cash['period']['deposited']) }}</span>
+                    </span>
+                </a>
+            @endif
         </div>
 
         <div class="row g-3 mb-3">

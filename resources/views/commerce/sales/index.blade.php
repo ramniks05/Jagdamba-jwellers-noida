@@ -105,8 +105,6 @@
                         <th class="num">Weight</th>
                         <th class="num">Total</th>
                         <th class="num">Paid</th>
-                        <th class="num">Balance</th>
-                        <th>Status</th>
                         <th>WhatsApp</th>
                         <th></th>
                     </tr>
@@ -114,7 +112,6 @@
                 <tbody>
                     @forelse ($sales as $sale)
                         @php
-                            $balance = $sale->balanceDue();
                             $name = trim((string) $sale->customer?->name);
                             $initials = collect(preg_split('/\s+/', $name))->filter()->take(2)->map(fn ($part) => mb_strtoupper(mb_substr($part, 0, 1)))->implode('');
                             $soldAt = $sale->sold_at->timezone($tz);
@@ -141,16 +138,6 @@
                             <td class="num">{{ $weight((string) ($sale->net_weight ?? '0')) }}<div class="sales-sub">Gross {{ $weight((string) ($sale->gross_weight ?? '0')) }}</div></td>
                             <td class="num"><strong>{{ $money((string) $sale->total) }}</strong></td>
                             <td class="num">{{ $money((string) $sale->paid_amount) }}</td>
-                            <td class="num {{ (float) $balance > 0 && ! $sale->isCancelled() ? 'sales-balance' : 'sales-zero' }}">{{ $money($balance) }}</td>
-                            <td>
-                                @if ($sale->isCancelled())
-                                    <span class="bill-pill is-cancelled">Cancelled</span>
-                                @elseif ((float) $balance > 0)
-                                    <span class="bill-pill is-due">Due</span>
-                                @else
-                                    <span class="bill-pill is-paid">Paid</span>
-                                @endif
-                            </td>
                             <td>
                                 @php($sent = $sale->whatsappBill())
                                 @if ($sent === null)
@@ -166,7 +153,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="11" class="sales-empty">
+                            <td colspan="9" class="sales-empty">
                                 <i class="bi bi-receipt"></i>
                                 <div>No bills match this filter.</div>
                             </td>

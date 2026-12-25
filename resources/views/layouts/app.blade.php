@@ -65,9 +65,12 @@
                         <a class="nav-link {{ request()->routeIs('trays.*') ? 'active' : '' }}" href="{{ route('trays.index') }}"><i class="bi bi-inbox"></i><span>Trays</span></a>
                         <a class="nav-link {{ request()->routeIs('retail-products.*') ? 'active' : '' }}" href="{{ route('retail-products.index') }}"><i class="bi bi-basket"></i><span>Other items</span></a>
                     @endcan
-                    @if (auth()->user()->can('customers.view') || auth()->user()->can('suppliers.view') || auth()->user()->can('schemes.view') || auth()->user()->can('sales.view'))
+                    @if (auth()->user()->can('customers.view') || auth()->user()->can('suppliers.view') || auth()->user()->can('schemes.view') || auth()->user()->can('sales.view') || auth()->user()->can('cash.view'))
                         <div class="menu-label">Accounts</div>
                     @endif
+                    @can('cash.view')
+                        <a class="nav-link {{ request()->routeIs('cash.*') ? 'active' : '' }}" href="{{ route('cash.index') }}"><i class="bi bi-safe2"></i><span>Cash in shop</span></a>
+                    @endcan
                     @can('customers.view')
                         <a class="nav-link {{ request()->routeIs('customers.*') ? 'active' : '' }}" href="{{ route('customers.index') }}"><i class="bi bi-people"></i><span>Customers</span></a>
                     @endcan

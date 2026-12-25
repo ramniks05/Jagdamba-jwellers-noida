@@ -59,6 +59,10 @@ $definitions = [
         'view' => 'View payments',
         'create' => 'Receive and record payments',
     ],
+    'cash' => [
+        'view' => 'View cash in shop',
+        'deposit' => 'Record cash deposited in the bank',
+    ],
     'repairs' => [
         'view' => 'View repairs',
         'create' => 'Take repair jobs',
@@ -142,6 +146,7 @@ return [
         'customers' => 'Customers',
         'suppliers' => 'Suppliers',
         'payments' => 'Payments',
+        'cash' => 'Cash in shop',
         'repairs' => 'Repairs',
         'schemes' => 'Gold schemes',
         'users' => 'Users',
@@ -276,6 +281,8 @@ return [
                 'customers.view',
                 'suppliers.view',
                 'payments.view',
+                'cash.view',
+                'cash.deposit',
                 'repairs.view',
                 'schemes.view',
                 'inventory.view',

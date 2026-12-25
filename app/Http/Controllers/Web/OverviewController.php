@@ -16,6 +16,7 @@ use App\Models\Purchase;
 use App\Models\RepairOrder;
 use App\Models\SchemeEnrollment;
 use App\Models\Supplier;
+use App\Services\Commerce\CashBook;
 use App\Services\Commerce\OldGoldStockService;
 use App\Services\Commerce\ShopDashboard;
 use App\Services\Foundation\DocumentNumberService;
@@ -41,6 +42,7 @@ class OverviewController extends Controller
         SettingService $settings,
         ShopDashboard $dashboard,
         OldGoldStockService $oldGoldStock,
+        CashBook $cashBook,
     ): View {
         $company = $context->company();
         $this->authorize('dashboard', $company);
@@ -66,6 +68,7 @@ class OverviewController extends Controller
             'suppliers' => $user->can('viewAny', Supplier::class),
             'reports' => $user->can('reports.view'),
             'rates' => $user->can('viewAny', MetalRate::class),
+            'cash' => $user->can('cash.view'),
         ];
         $range = [$from->toDateString(), $today];
         $sales = $can['sales'] ? $dashboard->sales(...$range) : null;
@@ -95,6 +98,7 @@ class OverviewController extends Controller
             'netSell' => $can['sales'] ? $dashboard->netSell(...$range) : null,
             'cashOut' => ($can['sales'] || $can['purchase']) ? $dashboard->cashOut(...$range) : null,
             'received' => $can['sales'] ? $dashboard->received(...$range) : null,
+            'cash' => $can['cash'] ? ['total' => $cashBook->balance(), 'period' => $cashBook->between(...$range)] : null,
             'metalSold' => $can['sales'] ? $dashboard->metalSold(...$range) : collect(),
             'topCategories' => $can['sales'] ? $dashboard->topCategories(...$range) : collect(),
             'trend' => $can['sales'] ? $dashboard->trend($trendFrom->startOfDay(), $now->startOfDay(), $monthly) : collect(),

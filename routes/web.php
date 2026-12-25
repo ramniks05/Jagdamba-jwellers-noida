@@ -6,6 +6,7 @@ use App\Http\Controllers\Web\BranchController;
 use App\Http\Controllers\Web\Commerce\AdvanceOrderController;
 use App\Http\Controllers\Web\Commerce\BillLinkController;
 use App\Http\Controllers\Web\Commerce\BillScanController;
+use App\Http\Controllers\Web\Commerce\CashController;
 use App\Http\Controllers\Web\Commerce\CustomerController as ShopCustomerController;
 use App\Http\Controllers\Web\Commerce\CustomerFormController;
 use App\Http\Controllers\Web\Commerce\CustomerIntakeController;
@@ -152,6 +153,9 @@ Route::middleware(['auth', 'company.context'])->group(function () {
     Route::post('whatsapp-campaigns', [WhatsappCampaignController::class, 'store'])->middleware('throttle:10,1')->name('whatsapp-campaigns.store');
     Route::get('whatsapp-campaigns/{campaign}', [WhatsappCampaignController::class, 'show'])->name('whatsapp-campaigns.show');
     Route::post('whatsapp-campaigns/{campaign}/send', [WhatsappCampaignController::class, 'send'])->middleware('throttle:240,1')->name('whatsapp-campaigns.send');
+    Route::get('cash', [CashController::class, 'index'])->name('cash.index');
+    Route::post('cash/deposits', [CashController::class, 'store'])->name('cash.deposits.store');
+    Route::delete('cash/deposits/{deposit}', [CashController::class, 'destroy'])->name('cash.deposits.destroy');
     Route::resource('suppliers', SupplierController::class);
     Route::post('suppliers/{supplier}/payments', [SupplierController::class, 'payment'])->name('suppliers.payments.store');
     Route::get('sales/scan', BillScanController::class)->middleware('throttle:300,1')->name('sales.scan');
